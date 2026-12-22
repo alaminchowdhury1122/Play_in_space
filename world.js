@@ -33,27 +33,6 @@
   let vegetationBuilt = false;
   let lostCityBuilt = false;
   let homeBaseBuilt = false;
-  let characterBuilt = false;
-  let characterMode = false;
-  let characterRoot = null;
-  let characterMixer = null;
-  let characterActions = {};
-  let characterAnimation = '';
-  let playerYaw = 0;
-  let cameraPitch = 0.16;
-  let verticalVelocity = 0;
-  let jumpHeight = 0;
-  let crouched = false;
-  let drivingVehicle = null;
-  let vehicleSpeed = 0;
-  let vehicleCameraYaw = 0;
-  const characterKeys = new Set();
-  const drivableVehicles = [];
-  const characterVelocity = new THREE.Vector3();
-  const characterWorldPosition = new THREE.Vector3();
-  const characterCameraFocus = new THREE.Vector3();
-  const characterLookTarget = new THREE.Vector3();
-  const characterForward = new THREE.Vector3();
   let racingActive = false;
   let raceCanvas = null;
   let raceContext = null;
@@ -106,10 +85,6 @@
       border:1px solid rgba(226,184,86,.5);border-radius:10px;background:rgba(14,20,16,.82);
       color:#eee4ca;font:12px/1.5 var(--fb);backdrop-filter:blur(8px);box-shadow:0 6px 24px rgba(0,0,0,.24) }
     #world-city-note strong { display:block;margin-bottom:4px;color:#edc76c;font-size:11px;letter-spacing:.08em;text-transform:uppercase }
-    #world-character-hud { position:fixed;left:50%;top:12px;z-index:9;transform:translateX(-50%);
-      max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid rgba(160,220,255,.35);
-      border-radius:8px;background:rgba(3,10,18,.82);color:#e4f2dc;font:12px/1.5 var(--fb);
-      text-align:center;pointer-events:none }
     #world-race { position:fixed;inset:0;z-index:10;overflow:hidden;background:#82b5c8;color:#f5f2e7;
       font:13px/1.4 var(--fb);touch-action:none }
     #world-race-canvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none }
@@ -144,7 +119,6 @@
       color:#d9f0ff;font:12px/1.5 var(--fm);pointer-events:none;white-space:pre }
     body.hideui #world-panel { visibility:hidden }
     body.hideui #world-city-note { visibility:hidden }
-    body.hideui #world-character-hud { visibility:hidden }
     @media(max-width:620px) {
       #world-panel { left:8px;right:8px;bottom:8px;justify-content:space-between;flex-wrap:wrap;gap:5px;padding:7px }
       #world-location { white-space:normal;max-width:32vw }
@@ -165,7 +139,6 @@
   panel.innerHTML = '<button id="world-exit" type="button">Return to Space</button>' +
     '<button id="world-base-focus" type="button">Find Home Base</button>' +
     '<button id="world-city-focus" type="button">Find Lost City</button>' +
-  '<button id="world-character-button" type="button">Enter Character</button>' +
   '<button id="world-race-button" type="button">Hill Climb</button>' +
     '<label for="world-quality">Quality</label><select id="world-quality" aria-label="World quality">' +
     '<option>Low</option><option selected>Medium</option><option>High</option></select>' +
@@ -176,13 +149,6 @@
     '<span id="world-clock">09:30</span><label id="world-cycle">Cycle <input id="world-cycle-toggle" type="checkbox" checked></label>' +
     '<span id="world-location">Amazon Basin - 3.5 S, 62 W</span>';
   document.body.appendChild(panel);
-
-  const characterHud = document.createElement('div');
-  characterHud.id = 'world-character-hud';
-  characterHud.hidden = true;
-  characterHud.setAttribute('role', 'status');
-  characterHud.setAttribute('aria-live', 'polite');
-  document.body.appendChild(characterHud);
 
   const raceOverlay = document.createElement('section');
   raceOverlay.id = 'world-race';
@@ -1651,7 +1617,6 @@
       vehicle.scale.setScalar(1.4);
       vehicle.position.set(slot.x, 0, 0);
       garage.add(vehicle);
-      drivableVehicles.push(vehicle);
     }
 
     const jet = makePrivateJet(materials);
@@ -1662,7 +1627,6 @@
 
   function focusHomeBase() {
     if (!active) return;
-    if (characterMode) leaveCharacter();
     cityNote.hidden = true;
     const target = new THREE.Vector3(
       homeBaseSite.x + 125,
@@ -1679,7 +1643,6 @@
 
   function focusLostCity() {
     if (!active) return;
-    if (characterMode) leaveCharacter();
     cityNote.hidden = false;
     const target = new THREE.Vector3(
       lostCitySite.x,
@@ -1692,363 +1655,6 @@
     camera.updateMatrixWorld();
     theta = 0;
     phi = Math.acos((camera.position.y - target.y) / camera.position.distanceTo(target));
-  }
-
-  function ensureCharacter() {
-    if (characterBuilt) return;
-
-    const uniform = new THREE.MeshStandardMaterial({ color: 0x4c5b39, roughness: 0.94 });
-    const fabric = new THREE.MeshStandardMaterial({ color: 0x727553, roughness: 1 });
-    const armor = new THREE.MeshStandardMaterial({ color: 0x303a2b, roughness: 0.87 });
-    const webbing = new THREE.MeshStandardMaterial({ color: 0x8a7950, roughness: 1 });
-    const skin = new THREE.MeshStandardMaterial({ color: 0x936b52, roughness: 0.92 });
-    const helmet = new THREE.MeshStandardMaterial({ color: 0x39452d, roughness: 0.82 });
-    const bootMaterial = new THREE.MeshStandardMaterial({ color: 0x262b25, roughness: 0.96 });
-    const rifleMaterial = new THREE.MeshStandardMaterial({ color: 0x242823, metalness: 0.18, roughness: 0.7 });
-    const root = new THREE.Group();
-    root.name = 'Amazon field soldier';
-    const rig = new THREE.Group();
-    rig.name = 'SoldierRig';
-    root.add(rig);
-
-    const addPart = (parent, geometry, material, position, scale) => {
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.set(position[0], position[1], position[2]);
-      if (scale) mesh.scale.set(scale[0], scale[1], scale[2]);
-      mesh.castShadow = true;
-      mesh.receiveShadow = true;
-      parent.add(mesh);
-      return mesh;
-    };
-    const box = new THREE.BoxGeometry(1, 1, 1);
-    const headSphere = new THREE.SphereGeometry(0.2, 10, 8);
-    const limbGeo = new THREE.CylinderGeometry(0.12, 0.15, 0.44, 8);
-    const forearmGeo = new THREE.CylinderGeometry(0.105, 0.12, 0.38, 8);
-    const bootGeo = new THREE.BoxGeometry(0.27, 0.18, 0.4);
-    const torso = new THREE.Group();
-    torso.name = 'Torso';
-    torso.position.y = 0.96;
-    rig.add(torso);
-    addPart(torso, new THREE.CylinderGeometry(0.27, 0.34, 0.72, 9), uniform, [0, 0.43, 0]);
-    addPart(torso, box, armor, [0, 0.45, 0.16], [0.58, 0.64, 0.25]);
-    addPart(torso, box, webbing, [0, 0.13, 0.18], [0.62, 0.16, 0.28]);
-    for (const x of [-0.19, 0, 0.19]) {
-      addPart(torso, box, webbing, [x, 0.43, 0.3], [0.14, 0.2, 0.09]);
-    }
-    addPart(torso, box, armor, [0, 0.49, -0.22], [0.38, 0.54, 0.22]);
-    addPart(torso, box, fabric, [0, 0.48, -0.37], [0.42, 0.48, 0.12]);
-
-    const head = new THREE.Group();
-    head.name = 'Head';
-    head.position.set(0, 1.91, 0);
-    rig.add(head);
-    addPart(head, headSphere, skin, [0, 0, 0], [1, 1.08, 0.92]);
-    addPart(head, new THREE.SphereGeometry(0.235, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.62),
-      helmet, [0, 0.13, -0.015]);
-    addPart(head, box, helmet, [0, 0.075, 0.17], [0.49, 0.075, 0.25]);
-    for (const x of [-0.067, 0.067]) {
-      addPart(head, new THREE.SphereGeometry(0.024, 6, 5), bootMaterial, [x, 0.015, 0.178]);
-    }
-
-    const leftArm = new THREE.Group();
-    leftArm.name = 'LeftArm';
-    leftArm.position.set(-0.39, 1.68, 0);
-    rig.add(leftArm);
-    const rightArm = new THREE.Group();
-    rightArm.name = 'RightArm';
-    rightArm.position.set(0.39, 1.68, 0);
-    rig.add(rightArm);
-    for (const [arm, sign] of [[leftArm, -1], [rightArm, 1]]) {
-      addPart(arm, new THREE.SphereGeometry(0.19, 8, 6), fabric, [sign * -0.015, 0, 0]);
-      addPart(arm, limbGeo, uniform, [0, -0.24, 0]);
-      const elbow = new THREE.Group();
-      elbow.position.y = -0.45;
-      arm.add(elbow);
-      addPart(elbow, forearmGeo, fabric, [0, -0.19, 0]);
-      addPart(elbow, new THREE.SphereGeometry(0.105, 7, 5), skin, [0, -0.42, 0.02]);
-    }
-    const rifle = new THREE.Group();
-    rifle.name = 'Field rifle';
-    rifle.position.set(0, -0.34, 0.1);
-    rightArm.add(rifle);
-    addPart(rifle, box, rifleMaterial, [0.01, -0.03, 0.15], [0.13, 0.14, 0.66]);
-    addPart(rifle, new THREE.CylinderGeometry(0.035, 0.035, 0.5, 6), rifleMaterial,
-      [0.01, -0.015, 0.68], [1, 1, 1]);
-    addPart(rifle, box, rifleMaterial, [0.01, -0.19, 0.03], [0.11, 0.28, 0.16]);
-
-    const leftLeg = new THREE.Group();
-    leftLeg.name = 'LeftLeg';
-    leftLeg.position.set(-0.17, 0.95, 0);
-    rig.add(leftLeg);
-    const rightLeg = new THREE.Group();
-    rightLeg.name = 'RightLeg';
-    rightLeg.position.set(0.17, 0.95, 0);
-    rig.add(rightLeg);
-    for (const leg of [leftLeg, rightLeg]) {
-      addPart(leg, limbGeo, uniform, [0, -0.23, 0]);
-      addPart(leg, box, armor, [0, -0.34, 0.125], [0.25, 0.19, 0.08]);
-      const knee = new THREE.Group();
-      knee.position.y = -0.45;
-      leg.add(knee);
-      addPart(knee, forearmGeo, uniform, [0, -0.19, 0]);
-      addPart(knee, bootGeo, bootMaterial, [0, -0.44, 0.08]);
-    }
-
-    const clips = {
-      idle: new THREE.AnimationClip('Idle', 2, [
-        new THREE.NumberKeyframeTrack('Torso.position[y]', [0, 1, 2], [0.96, 0.98, 0.96])
-      ]),
-      walk: new THREE.AnimationClip('Walk', 0.8, [
-        new THREE.NumberKeyframeTrack('LeftLeg.rotation[x]', [0, 0.4, 0.8], [0, 0.65, 0]),
-        new THREE.NumberKeyframeTrack('RightLeg.rotation[x]', [0, 0.4, 0.8], [0, -0.65, 0]),
-        new THREE.NumberKeyframeTrack('LeftArm.rotation[x]', [0, 0.4, 0.8], [0, -0.42, 0]),
-        new THREE.NumberKeyframeTrack('RightArm.rotation[x]', [0, 0.4, 0.8], [0, 0.42, 0])
-      ]),
-      run: new THREE.AnimationClip('Run', 0.48, [
-        new THREE.NumberKeyframeTrack('LeftLeg.rotation[x]', [0, 0.24, 0.48], [0.12, 0.95, 0.12]),
-        new THREE.NumberKeyframeTrack('RightLeg.rotation[x]', [0, 0.24, 0.48], [0.12, -0.85, 0.12]),
-        new THREE.NumberKeyframeTrack('LeftArm.rotation[x]', [0, 0.24, 0.48], [0.38, -0.72, 0.38]),
-        new THREE.NumberKeyframeTrack('RightArm.rotation[x]', [0, 0.24, 0.48], [-0.38, 0.72, -0.38]),
-        new THREE.NumberKeyframeTrack('Torso.rotation[x]', [0, 0.24, 0.48], [-0.08, -0.15, -0.08])
-      ]),
-      jump: new THREE.AnimationClip('Jump', 0.65, [
-        new THREE.NumberKeyframeTrack('LeftLeg.rotation[x]', [0, 0.3, 0.65], [0, -0.45, -0.25]),
-        new THREE.NumberKeyframeTrack('RightLeg.rotation[x]', [0, 0.3, 0.65], [0, -0.45, -0.25]),
-        new THREE.NumberKeyframeTrack('LeftArm.rotation[x]', [0, 0.3, 0.65], [0, -1.1, -0.6]),
-        new THREE.NumberKeyframeTrack('RightArm.rotation[x]', [0, 0.3, 0.65], [0, -1.1, -0.6])
-      ]),
-      crouch: new THREE.AnimationClip('Crouch', 0.45, [
-        new THREE.NumberKeyframeTrack('LeftLeg.rotation[x]', [0, 0.45], [0, 0.55]),
-        new THREE.NumberKeyframeTrack('RightLeg.rotation[x]', [0, 0.45], [0, 0.55]),
-        new THREE.NumberKeyframeTrack('Torso.rotation[x]', [0, 0.45], [0, -0.18])
-      ])
-    };
-
-    characterRoot = root;
-    characterMixer = new THREE.AnimationMixer(root);
-    for (const [state, clip] of Object.entries(clips)) {
-      const action = characterMixer.clipAction(clip);
-      if (state === 'jump') {
-        action.setLoop(THREE.LoopOnce, 1);
-        action.clampWhenFinished = true;
-      } else {
-        action.setLoop(THREE.LoopRepeat, Infinity);
-      }
-      characterActions[state] = action;
-    }
-    world.add(root);
-    root.visible = false;
-    characterBuilt = true;
-  }
-
-  function setCharacterAnimation(state) {
-    if (state === characterAnimation) return;
-    const next = characterActions[state];
-    if (!next) return;
-    const previous = characterActions[characterAnimation];
-    next.reset().play();
-    if (previous) next.crossFadeFrom(previous, 0.18, true);
-    characterAnimation = state;
-  }
-
-  function nearestVehicle(maxDistance) {
-    if (!characterRoot) return null;
-    homeBaseGroup.updateMatrixWorld(true);
-    let nearest = null;
-    let nearestDistance = maxDistance;
-    for (const vehicle of drivableVehicles) {
-      vehicle.getWorldPosition(characterWorldPosition);
-      const distance = characterRoot.position.distanceTo(characterWorldPosition);
-      if (distance < nearestDistance) {
-        nearest = vehicle;
-        nearestDistance = distance;
-      }
-    }
-    return nearest;
-  }
-
-  function setCharacterHud() {
-    let message;
-    if (drivingVehicle) {
-      message = 'Driving ' + drivingVehicle.name +
-        ' · W/S accelerate · A/D steer · E exit · Esc exit character · drag mouse to look';
-    } else {
-      const nearby = nearestVehicle(19);
-      message = 'WASD move · Shift sprint · Space jump · C crouch · drag mouse to look · Esc exit';
-      if (nearby) message += ' · E enter ' + nearby.name;
-    }
-    if (characterHud.textContent !== message) characterHud.textContent = message;
-  }
-
-  function updateCharacterCamera() {
-    if (!characterMode || !characterRoot) return;
-    const focus = characterCameraFocus;
-    if (drivingVehicle) drivingVehicle.getWorldPosition(focus);
-    else focus.copy(characterRoot.position);
-    focus.y += drivingVehicle ? 2.4 : (crouched ? 1.18 : 1.62);
-    const yaw = drivingVehicle ? drivingVehicle.rotation.y + vehicleCameraYaw : playerYaw;
-    const distance = drivingVehicle ? 12 : 7;
-    const horizontal = distance * Math.cos(cameraPitch);
-    camera.position.set(
-      focus.x - Math.sin(yaw) * horizontal,
-      focus.y + Math.sin(cameraPitch) * distance + (drivingVehicle ? 1 : 0.65),
-      focus.z - Math.cos(yaw) * horizontal
-    );
-    const ground = terrainHeight(camera.position.x, camera.position.z);
-    camera.position.y = Math.max(camera.position.y, ground + 1.5);
-    characterForward.set(Math.sin(yaw), 0, Math.cos(yaw));
-    characterLookTarget.copy(focus).addScaledVector(characterForward, drivingVehicle ? 2.7 : 1.2);
-    camera.lookAt(characterLookTarget);
-    controls.target.copy(focus);
-  }
-
-  function enterCharacter() {
-    if (!active || characterMode) return;
-    ensureCharacter();
-    characterMode = true;
-    characterHud.hidden = false;
-    characterRoot.visible = true;
-    characterKeys.clear();
-    crouched = false;
-    jumpHeight = 0;
-    verticalVelocity = 0;
-    vehicleSpeed = 0;
-    drivingVehicle = null;
-    playerYaw = 0;
-    vehicleCameraYaw = 0;
-    const spawnX = homeBaseSite.x + 125;
-    const spawnZ = homeBaseSite.z - 78 + 14;
-    characterRoot.position.set(spawnX, terrainHeight(spawnX, spawnZ), spawnZ);
-    characterRoot.rotation.y = playerYaw;
-    document.getElementById('world-character-button').textContent = 'Exit Character';
-    document.getElementById('world-race-button').disabled = true;
-    setCharacterAnimation('idle');
-    updateCharacterCamera();
-    setCharacterHud();
-  }
-
-  function exitVehicle() {
-    if (!drivingVehicle) return;
-    homeBaseGroup.updateMatrixWorld(true);
-    drivingVehicle.updateMatrixWorld(true);
-    const exitPosition = drivingVehicle.localToWorld(new THREE.Vector3(0, 0, 7));
-    characterRoot.position.set(
-      exitPosition.x,
-      terrainHeight(exitPosition.x, exitPosition.z),
-      exitPosition.z
-    );
-    playerYaw = drivingVehicle.rotation.y;
-    drivingVehicle = null;
-    vehicleSpeed = 0;
-    characterRoot.visible = true;
-    setCharacterAnimation('idle');
-    updateCharacterCamera();
-    setCharacterHud();
-  }
-
-  function toggleVehicle() {
-    if (drivingVehicle) {
-      exitVehicle();
-      return;
-    }
-    const vehicle = nearestVehicle(19);
-    if (!vehicle) {
-      characterHud.textContent = 'Move closer to a garage vehicle to enter it. · E enter · Esc exit character';
-      return;
-    }
-    drivingVehicle = vehicle;
-    vehicleSpeed = 0;
-    vehicleCameraYaw = 0;
-    characterRoot.visible = false;
-    setCharacterHud();
-    updateCharacterCamera();
-  }
-
-  function exitCharacter() {
-    if (!characterMode) return;
-    if (drivingVehicle) exitVehicle();
-    characterMode = false;
-    characterHud.hidden = true;
-    document.getElementById('world-character-button').textContent = 'Enter Character';
-    document.getElementById('world-race-button').disabled = false;
-    characterKeys.clear();
-    crouched = false;
-    if (characterRoot) {
-      characterRoot.visible = false;
-      controls.target.set(characterRoot.position.x, characterRoot.position.y + 1.5, characterRoot.position.z);
-    }
-    const offset = camera.position.clone().sub(controls.target);
-    const distance = offset.length();
-    if (distance > 0) {
-      theta = Math.atan2(offset.x, offset.z);
-      phi = Math.acos(clamp(offset.y / distance, -1, 1));
-    }
-  }
-
-  function updateCharacter(dt) {
-    if (!characterMode || !characterRoot) return;
-    if (drivingVehicle) {
-      const forward = characterKeys.has('KeyW') ? 1 : 0;
-      const reverse = characterKeys.has('KeyS') ? 1 : 0;
-      if (forward) vehicleSpeed = Math.min(34, vehicleSpeed + 22 * dt);
-      else if (reverse) vehicleSpeed = Math.max(-12, vehicleSpeed - 18 * dt);
-      else vehicleSpeed *= Math.exp(-2.2 * dt);
-      const steering = (characterKeys.has('KeyD') ? 1 : 0) - (characterKeys.has('KeyA') ? 1 : 0);
-      if (steering && Math.abs(vehicleSpeed) > 0.5) {
-        drivingVehicle.rotation.y += steering * dt * 1.35 * Math.min(1, Math.abs(vehicleSpeed) / 8) *
-          (vehicleSpeed < 0 ? -1 : 1);
-      }
-      drivingVehicle.translateZ(vehicleSpeed * dt);
-      homeBaseGroup.updateMatrixWorld(true);
-      drivingVehicle.updateMatrixWorld(true);
-      drivingVehicle.getWorldPosition(characterWorldPosition);
-      drivingVehicle.position.y = terrainHeight(characterWorldPosition.x, characterWorldPosition.z) -
-        homeBaseGroup.position.y;
-      characterRoot.position.copy(characterWorldPosition);
-      characterRoot.rotation.y = drivingVehicle.rotation.y;
-      updateCharacterCamera();
-      setCharacterHud();
-      return;
-    }
-
-    const forwardInput = (characterKeys.has('KeyW') ? 1 : 0) - (characterKeys.has('KeyS') ? 1 : 0);
-    const sideInput = (characterKeys.has('KeyD') ? 1 : 0) - (characterKeys.has('KeyA') ? 1 : 0);
-    const length = Math.hypot(forwardInput, sideInput) || 1;
-    const forward = forwardInput / length;
-    const side = sideInput / length;
-    const speed = crouched ? 2.2 : (characterKeys.has('ShiftLeft') || characterKeys.has('ShiftRight') ? 10 : 5.4);
-    const targetX = (Math.sin(playerYaw) * forward + Math.cos(playerYaw) * side) * speed;
-    const targetZ = (Math.cos(playerYaw) * forward - Math.sin(playerYaw) * side) * speed;
-    const blend = Math.min(1, dt * 9);
-    characterVelocity.x += (targetX - characterVelocity.x) * blend;
-    characterVelocity.z += (targetZ - characterVelocity.z) * blend;
-    characterRoot.position.x += characterVelocity.x * dt;
-    characterRoot.position.z += characterVelocity.z * dt;
-
-    if (characterKeys.has('Space') && jumpHeight === 0 && !crouched) {
-      verticalVelocity = 7.8;
-      setCharacterAnimation('jump');
-    }
-    const ground = terrainHeight(characterRoot.position.x, characterRoot.position.z);
-    if (jumpHeight > 0 || verticalVelocity > 0) {
-      jumpHeight += verticalVelocity * dt;
-      verticalVelocity -= 20 * dt;
-      if (jumpHeight <= 0) {
-        jumpHeight = 0;
-        verticalVelocity = 0;
-      }
-    }
-    characterRoot.position.y = ground + jumpHeight;
-    characterRoot.rotation.y = playerYaw;
-
-    if (jumpHeight > 0) setCharacterAnimation('jump');
-    else if (crouched) setCharacterAnimation('crouch');
-    else if (characterVelocity.lengthSq() > 0.2) {
-      setCharacterAnimation(characterKeys.has('ShiftLeft') || characterKeys.has('ShiftRight') ? 'run' : 'walk');
-    } else setCharacterAnimation('idle');
-    characterMixer.update(dt);
-    updateCharacterCamera();
-    setCharacterHud();
   }
 
   function raceTerrainHeight(x) {
@@ -2113,9 +1719,8 @@
   }
 
   function openRacingMode() {
-    if (!active || racingActive || characterMode) return;
+    if (!active || racingActive) return;
     cityNote.hidden = true;
-    characterHud.hidden = true;
     panel.hidden = true;
     raceOverlay.hidden = false;
     racingActive = true;
@@ -2463,7 +2068,6 @@
   function leaveWorld() {
     if (!active || transitioning || !snapshot) return;
     if (racingActive) closeRacingMode();
-    if (characterMode) exitCharacter();
     transitioning = true;
     fade(() => {
       const saved = snapshot;
@@ -2472,7 +2076,6 @@
       document.body.classList.remove('world-active');
       panel.hidden = true;
       cityNote.hidden = true;
-      characterHud.hidden = true;
       stats.hidden = true;
       camera.position.copy(saved.cameraPosition);
       camera.quaternion.copy(saved.cameraQuaternion);
@@ -2543,7 +2146,6 @@
     updateWorldLighting(dt);
     updateRain(dt);
     updateRiver(now * 0.001);
-    updateCharacter(dt);
     if (plantShader) plantShader.uniforms.uPlantTime.value = now * 0.001;
     sky.position.copy(camera.position);
     camera.updateMatrixWorld();
@@ -2569,15 +2171,6 @@
     const dy = event.clientY - drag.y;
     drag.x = event.clientX;
     drag.y = event.clientY;
-    if (characterMode) {
-      if (drivingVehicle) vehicleCameraYaw -= dx * 0.006;
-      else playerYaw -= dx * 0.006;
-      cameraPitch = clamp(cameraPitch + dy * 0.004, -0.12, 0.72);
-      updateCharacterCamera();
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      return;
-    }
     theta -= dx * 0.006;
     phi = clamp(phi + dy * 0.006, 0.12, Math.PI / 2 - 0.04);
     const distance = camera.position.distanceTo(controls.target);
@@ -2613,10 +2206,6 @@
   document.getElementById('world-exit').addEventListener('click', leaveWorld);
   document.getElementById('world-base-focus').addEventListener('click', focusHomeBase);
   document.getElementById('world-city-focus').addEventListener('click', focusLostCity);
-  document.getElementById('world-character-button').addEventListener('click', () => {
-    if (characterMode) exitCharacter();
-    else enterCharacter();
-  });
   document.getElementById('world-race-button').addEventListener('click', openRacingMode);
   document.getElementById('world-race-exit').addEventListener('click', closeRacingMode);
   document.getElementById('world-race-restart').addEventListener('click', () => {
@@ -2688,28 +2277,6 @@
         return;
       }
     }
-    if (active && characterMode) {
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) return;
-      if (event.code === 'Escape') {
-        event.preventDefault();
-        exitCharacter();
-        return;
-      }
-      if (event.code === 'KeyE') {
-        event.preventDefault();
-        if (!event.repeat) toggleVehicle();
-        return;
-      }
-      if (/^(Key[WASD]|ShiftLeft|ShiftRight|Space|KeyC|ControlLeft|ControlRight)$/.test(event.code)) {
-        characterKeys.add(event.code);
-        if (event.code === 'KeyC' || event.code === 'ControlLeft' || event.code === 'ControlRight') {
-          crouched = true;
-        }
-        event.preventDefault();
-        return;
-      }
-    }
     if (!active || event.key !== 'F3' || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) return;
@@ -2721,17 +2288,10 @@
       if (raceKeyActions[event.code]) raceKeys.delete(raceKeyActions[event.code]);
       return;
     }
-    if (!characterMode) return;
-    characterKeys.delete(event.code);
-    if (event.code === 'KeyC' || event.code === 'ControlLeft' || event.code === 'ControlRight') {
-      crouched = characterKeys.has('KeyC') || characterKeys.has('ControlLeft') || characterKeys.has('ControlRight');
-    }
   });
   window.addEventListener('blur', () => {
     raceKeys.clear();
     raceTouchControls.clear();
-    characterKeys.clear();
-    crouched = false;
   });
   window.addEventListener('resize', () => {
     if (!active) return;
