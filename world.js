@@ -33,6 +33,15 @@
   let vegetationBuilt = false;
   let lostCityBuilt = false;
   let homeBaseBuilt = false;
+  let worldRoadBuilt = false;
+  let drivingVehicle = null;
+  let driveSpeed = 0;
+  let driveYaw = 0;
+  let driveDistance = 0;
+  let driveFuel = 100;
+  let driveGear = 'P';
+  const drivableVehicles = [];
+  const driveKeys = new Set();
   let racingActive = false;
   let raceCanvas = null;
   let raceContext = null;
@@ -85,6 +94,11 @@
       border:1px solid rgba(226,184,86,.5);border-radius:10px;background:rgba(14,20,16,.82);
       color:#eee4ca;font:12px/1.5 var(--fb);backdrop-filter:blur(8px);box-shadow:0 6px 24px rgba(0,0,0,.24) }
     #world-city-note strong { display:block;margin-bottom:4px;color:#edc76c;font-size:11px;letter-spacing:.08em;text-transform:uppercase }
+    #world-drive-hud { position:fixed;left:50%;top:12px;z-index:9;transform:translateX(-50%);
+      max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid rgba(160,220,255,.35);
+      border-radius:8px;background:rgba(3,10,18,.82);color:#e4f2dc;font:12px/1.5 var(--fb);
+      text-align:center;pointer-events:none }
+    body.hideui #world-drive-hud { visibility:hidden }
     #world-race { position:fixed;inset:0;z-index:10;overflow:hidden;background:#82b5c8;color:#f5f2e7;
       font:13px/1.4 var(--fb);touch-action:none }
     #world-race-canvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none }
@@ -140,6 +154,7 @@
     '<button id="world-base-focus" type="button">Find Home Base</button>' +
     '<button id="world-city-focus" type="button">Find Lost City</button>' +
     '<button id="world-garage-focus" type="button">Garage</button>' +
+    '<button id="world-drive-button" type="button">Drive Garage Car</button>' +
     '<button id="world-race-button" type="button">Hill Climb</button>' +
     '<label for="world-quality">Quality</label><select id="world-quality" aria-label="World quality">' +
     '<option>Low</option><option selected>Medium</option><option>High</option></select>' +
@@ -150,6 +165,13 @@
     '<span id="world-clock">09:30</span><label id="world-cycle">Cycle <input id="world-cycle-toggle" type="checkbox" checked></label>' +
     '<span id="world-location">Amazon Basin - 3.5 S, 62 W</span>';
   document.body.appendChild(panel);
+
+  const driveHud = document.createElement('div');
+  driveHud.id = 'world-drive-hud';
+  driveHud.hidden = true;
+  driveHud.setAttribute('role', 'status');
+  driveHud.textContent = '';
+  document.body.appendChild(driveHud);
 
   const raceOverlay = document.createElement('section');
   raceOverlay.id = 'world-race';
@@ -1305,7 +1327,12 @@
   function makeCar(type, paint, materials) {
     const vehicle = new THREE.Group();
     vehicle.name = type;
-    const body = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.48, metalness: 0.18 });
+    const body = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.28, metalness: 0.42,
+      clearcoat: 0.8, clearcoatRoughness: 0.18 });
+    const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14272d, roughness: 0.12, metalness: 0.38 });
+    const chrome = new THREE.MeshStandardMaterial({ color: 0xb6bfba, roughness: 0.22, metalness: 0.78 });
+    const tire = new THREE.MeshStandardMaterial({ color: 0x101313, roughness: 0.94 });
+    const brake = new THREE.MeshStandardMaterial({ color: 0x8c2d20, roughness: 0.48, metalness: 0.32 });
     const add = (size, material, position, rotation) => addBaseBox(vehicle, size, material, position, rotation);
 
     add([2.35, 0.7, 5.6], body, [0, 1.02, 0]);
@@ -1318,22 +1345,33 @@
     hubGeometry.rotateZ(Math.PI / 2);
     for (const x of [-1.18, 1.18]) {
       for (const z of [-1.88, 1.88]) {
-        const tire = new THREE.Mesh(tireGeometry, materials.rubber);
-        tire.position.set(x, 0.65, z);
-        vehicle.add(tire);
-        const hub = new THREE.Mesh(hubGeometry, materials.hub);
+        const tireMesh = new THREE.Mesh(tireGeometry, tire);
+        tireMesh.position.set(x, 0.65, z);
+        tireMesh.castShadow = true;
+        vehicle.add(tireMesh);
+        const hub = new THREE.Mesh(hubGeometry, chrome);
         hub.position.set(x * 1.16, 0.65, z);
+        hub.castShadow = true;
         vehicle.add(hub);
+        const brakeDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.46, 12),
+          brake);
+        brakeDisc.geometry.rotateZ(Math.PI / 2);
+        brakeDisc.position.set(x * 1.19, 0.65, z);
+        vehicle.add(brakeDisc);
       }
     }
 
     add([2.0, 1.08, 2.15], body, [0, 2.05, -0.25]);
-    add([1.7, 0.62, 0.08], materials.glass, [0, 2.14, 0.88], [-0.28, 0, 0]);
-    add([1.68, 0.56, 0.08], materials.glass, [0, 2.1, -1.35], [0.24, 0, 0]);
+    add([1.7, 0.62, 0.08], darkGlass, [0, 2.14, 0.88], [-0.28, 0, 0]);
+    add([1.68, 0.56, 0.08], darkGlass, [0, 2.1, -1.35], [0.24, 0, 0]);
     for (const x of [-1.02, 1.02]) {
-      add([0.07, 0.64, 1.15], materials.glass, [x, 2.08, -0.23]);
+      add([0.07, 0.64, 1.15], darkGlass, [x, 2.08, -0.23]);
     }
     add([2.0, 0.18, 2.2], body, [0, 2.68, -0.25]);
+    add([0.08, 0.18, 1.1], chrome, [-1.12, 1.48, -0.25]);
+    add([0.08, 0.18, 1.1], chrome, [1.12, 1.48, -0.25]);
+    add([0.34, 0.12, 0.12], body, [-1.3, 1.82, 0.18]);
+    add([0.34, 0.12, 0.12], body, [1.3, 1.82, 0.18]);
 
     if (type === 'Jeep') {
       add([2.4, 0.28, 0.2], materials.trim, [0, 0.76, 2.92]);
@@ -1357,8 +1395,8 @@
     } else {
       add([2.2, 0.24, 0.25], materials.trim, [0, 0.68, 3.0]);
       add([1.45, 0.55, 1.45], body, [0, 1.68, -0.2]);
-      add([1.55, 0.62, 0.08], materials.glass, [0, 1.92, 0.72], [-0.38, 0, 0]);
-      add([1.55, 0.5, 0.08], materials.glass, [0, 1.88, -1.1], [0.3, 0, 0]);
+      add([1.55, 0.62, 0.08], darkGlass, [0, 1.92, 0.72], [-0.38, 0, 0]);
+      add([1.55, 0.5, 0.08], darkGlass, [0, 1.88, -1.1], [0.3, 0, 0]);
       add([2.05, 0.14, 0.18], materials.trim, [0, 2.16, -2.45]);
       add([0.16, 0.42, 0.18], materials.trim, [-0.82, 1.36, 2.45]);
       add([0.16, 0.42, 0.18], materials.trim, [0.82, 1.36, 2.45]);
@@ -1617,7 +1655,10 @@
       const vehicle = makeCar(slot.type, slot.paint, materials);
       vehicle.scale.setScalar(1.4);
       vehicle.position.set(slot.x, 0, 0);
+      vehicle.userData.driveable = true;
+      vehicle.userData.driveGearSpeed = slot.type === 'Sports car' ? 38 : (slot.type === 'Pickup' ? 29 : 32);
       garage.add(vehicle);
+      drivableVehicles.push(vehicle);
     }
 
     const jet = makePrivateJet(materials);
