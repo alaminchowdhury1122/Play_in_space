@@ -2284,10 +2284,7 @@
     stats.hidden = !stats.hidden;
   });
   window.addEventListener('keyup', event => {
-    if (racingActive) {
-      if (raceKeyActions[event.code]) raceKeys.delete(raceKeyActions[event.code]);
-      return;
-    }
+    if (racingActive && raceKeyActions[event.code]) raceKeys.delete(raceKeyActions[event.code]);
   });
   window.addEventListener('blur', () => {
     raceKeys.clear();
