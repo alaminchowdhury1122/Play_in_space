@@ -139,7 +139,8 @@
   panel.innerHTML = '<button id="world-exit" type="button">Return to Space</button>' +
     '<button id="world-base-focus" type="button">Find Home Base</button>' +
     '<button id="world-city-focus" type="button">Find Lost City</button>' +
-  '<button id="world-race-button" type="button">Hill Climb</button>' +
+    '<button id="world-garage-focus" type="button">Garage</button>' +
+    '<button id="world-race-button" type="button">Hill Climb</button>' +
     '<label for="world-quality">Quality</label><select id="world-quality" aria-label="World quality">' +
     '<option>Low</option><option selected>Medium</option><option>High</option></select>' +
     '<label for="world-weather">Weather</label><select id="world-weather" aria-label="Weather">' +
@@ -1657,6 +1658,22 @@
     phi = Math.acos((camera.position.y - target.y) / camera.position.distanceTo(target));
   }
 
+  function focusGarage() {
+    if (!active) return;
+    cityNote.hidden = true;
+    const target = new THREE.Vector3(
+      homeBaseSite.x + 125,
+      terrainHeight(homeBaseSite.x, homeBaseSite.z) + 12,
+      homeBaseSite.z - 78
+    );
+    controls.target.copy(target);
+    camera.position.set(target.x + 38, target.y + 24, target.z + 55);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    theta = 0;
+    phi = Math.acos((camera.position.y - target.y) / camera.position.distanceTo(target));
+  }
+
   function raceTerrainHeight(x) {
     return Math.sin(x * 0.034) * 2.6 +
       Math.sin(x * 0.091 + 1.4) * 0.9 +
@@ -2206,6 +2223,7 @@
   document.getElementById('world-exit').addEventListener('click', leaveWorld);
   document.getElementById('world-base-focus').addEventListener('click', focusHomeBase);
   document.getElementById('world-city-focus').addEventListener('click', focusLostCity);
+  document.getElementById('world-garage-focus').addEventListener('click', focusGarage);
   document.getElementById('world-race-button').addEventListener('click', openRacingMode);
   document.getElementById('world-race-exit').addEventListener('click', closeRacingMode);
   document.getElementById('world-race-restart').addEventListener('click', () => {
