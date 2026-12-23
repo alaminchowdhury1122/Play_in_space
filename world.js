@@ -2021,8 +2021,8 @@
     const throttle = driveKeys.has('KeyW') || driveKeys.has('ArrowUp') ? 1 : 0;
     const brake = driveKeys.has('KeyS') || driveKeys.has('ArrowDown') ? 1 : 0;
     const steering =
-      (driveKeys.has('KeyD') || driveKeys.has('ArrowRight') ? 1 : 0) -
-      (driveKeys.has('KeyA') || driveKeys.has('ArrowLeft') ? 1 : 0);
+      (driveKeys.has('KeyA') || driveKeys.has('ArrowLeft') ? 1 : 0) -
+      (driveKeys.has('KeyD') || driveKeys.has('ArrowRight') ? 1 : 0);
     const maxSpeed = drivingVehicle.userData.driveGearSpeed || 32;
     if (throttle && driveFuel > 0) {
       driveSpeed = Math.min(maxSpeed, driveSpeed + 11 * dt);
