@@ -1923,7 +1923,8 @@
       'Gear ' + driveGear + ' · ' + speedKmh + ' km/h · Fuel ' +
       Math.ceil(driveFuel) + '% · Distance ' + Math.floor(driveDistance) + ' m · ' +
       driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
-      ' · Arrows/WASD drive · C camera ' + (driveCameraMode + 1) + '/3 · Esc exit';
+      ' · ↑ accelerate · ↓ brake · ←/→ steer · C camera ' +
+      (driveCameraMode + 1) + '/3 · Esc exit';
   }
 
   function enterDriving() {
