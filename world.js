@@ -1327,7 +1327,7 @@
   function makeCar(type, paint, materials) {
     const vehicle = new THREE.Group();
     vehicle.name = type;
-    const body = new THREE.MeshStandardMaterial({ color: paint, roughness: 0.28, metalness: 0.42,
+    const body = new THREE.MeshPhysicalMaterial({ color: paint, roughness: 0.28, metalness: 0.42,
       clearcoat: 0.8, clearcoatRoughness: 0.18 });
     const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14272d, roughness: 0.12, metalness: 0.38 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xb6bfba, roughness: 0.22, metalness: 0.78 });
