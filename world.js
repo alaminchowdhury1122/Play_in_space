@@ -1781,7 +1781,7 @@
     );
     driveRoadCurve = roadCurve;
 
-    const makeRoadStrip = (width, material, name) => {
+    const makeRoadStrip = (width, material, name, surfaceHeight) => {
       const positions = [];
       const indices = [];
       const segments = 120;
@@ -1795,7 +1795,7 @@
         side.set(-tangent.z, 0, tangent.x).normalize();
         for (const offset of [-width / 2, width / 2]) {
           const vertex = point.clone().addScaledVector(side, offset);
-          vertex.y = terrainHeight(vertex.x, vertex.z) + 0.38;
+          vertex.y = terrainHeight(vertex.x, vertex.z) + surfaceHeight;
           positions.push(vertex.x, vertex.y, vertex.z);
         }
         if (i < segments) {
@@ -1814,12 +1814,12 @@
       return mesh;
     };
 
-    makeRoadStrip(14, new THREE.MeshStandardMaterial({
+    makeRoadStrip(11.5, new THREE.MeshStandardMaterial({
       color: 0x77766b, roughness: 0.96
-    }), 'Hill road shoulder');
-    makeRoadStrip(10.5, new THREE.MeshStandardMaterial({
+    }), 'Hill road shoulder', 0.36);
+    makeRoadStrip(9, new THREE.MeshStandardMaterial({
       color: 0x303737, roughness: 0.78, metalness: 0.08
-    }), 'Hill road asphalt');
+    }), 'Hill road asphalt', 0.48);
 
     const dashMaterial = new THREE.MeshBasicMaterial({ color: 0xe4d69a });
     for (let i = 4; i < 116; i += 7) {
@@ -1828,7 +1828,7 @@
       const tangent = roadCurve.getTangent(t).normalize();
       const yaw = Math.atan2(tangent.x, tangent.z);
       const dash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 3.2), dashMaterial);
-      dash.position.set(point.x, terrainHeight(point.x, point.z) + 0.55, point.z);
+      dash.position.set(point.x, terrainHeight(point.x, point.z) + 0.6, point.z);
       dash.rotation.y = yaw;
       world.add(dash);
     }
@@ -1929,12 +1929,14 @@
     ensureWorldRoad();
     const vehicle = drivableVehicles[0];
     if (!vehicle) return;
-    const spawn = new THREE.Vector3(-405, terrainHeight(-405, 342) + 1.1, 342);
+    const spawn = driveRoadCurve.getPoint(0.01);
+    const roadDirection = driveRoadCurve.getTangent(0.01).normalize();
+    spawn.y = terrainHeight(spawn.x, spawn.z) + 1.1;
     vehicle.updateMatrixWorld(true);
     vehicle.userData.garage.remove(vehicle);
     world.add(vehicle);
     vehicle.position.copy(spawn);
-    vehicle.rotation.set(0, Math.atan2(300, 48), 0);
+    vehicle.rotation.set(0, Math.atan2(roadDirection.x, roadDirection.z), 0);
     driveYaw = vehicle.rotation.y;
     driveSpeed = 0;
     driveDistance = 0;
@@ -1986,13 +1988,14 @@
     const focus = drivingVehicle.position.clone();
     focus.y += 2.2;
     const behind = new THREE.Vector3(
-      -Math.sin(driveYaw) * 12,
-      8,
-      -Math.cos(driveYaw) * 12
+      -Math.sin(driveYaw) * 16,
+      9.5,
+      -Math.cos(driveYaw) * 16
     );
     camera.position.copy(focus).add(behind);
     const ground = terrainHeight(camera.position.x, camera.position.z);
-    camera.position.y = Math.max(camera.position.y, ground + 2);
+    camera.position.y = Math.max(camera.position.y, ground + 3);
+    focus.add(new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(1.5));
     camera.lookAt(focus);
     controls.target.copy(focus);
   }
