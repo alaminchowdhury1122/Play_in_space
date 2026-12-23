@@ -40,6 +40,13 @@
   let driveDistance = 0;
   let driveFuel = 100;
   let driveGear = 'P';
+  let drivePitch = 0;
+  let driveOver = '';
+  let driveCoins = 0;
+  let driveRoadCurve = null;
+  let drivePickupGroup = null;
+  const driveCoinField = [];
+  const driveFuelField = [];
   const drivableVehicles = [];
   const driveKeys = new Set();
   let racingActive = false;
@@ -1689,6 +1696,7 @@
       'catmullrom',
       0.28
     );
+    driveRoadCurve = roadCurve;
 
     const makeRoadStrip = (width, material, name) => {
       const positions = [];
@@ -1741,6 +1749,38 @@
       dash.rotation.y = yaw;
       world.add(dash);
     }
+
+    drivePickupGroup = new THREE.Group();
+    drivePickupGroup.name = 'Hill road pickups';
+    driveCoinField.length = 0;
+    driveFuelField.length = 0;
+    const coinMaterial = new THREE.MeshStandardMaterial({
+      color: 0xffd54f, emissive: 0x553800, metalness: 0.55, roughness: 0.25
+    });
+    const fuelMaterial = new THREE.MeshStandardMaterial({
+      color: 0xe36d52, emissive: 0x3d1008, roughness: 0.38, metalness: 0.2
+    });
+    for (let i = 5; i < 118; i += 8) {
+      const t = i / 120;
+      const point = roadCurve.getPoint(t);
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.12, 16), coinMaterial);
+      coin.rotation.z = Math.PI / 2;
+      coin.position.set(point.x, point.y + 1.8, point.z);
+      coin.name = 'Hill road coin';
+      drivePickupGroup.add(coin);
+      driveCoinField.push({ mesh: coin, collected: false });
+    }
+    for (let i = 25; i < 118; i += 30) {
+      const t = i / 120;
+      const point = roadCurve.getPoint(t);
+      const fuel = new THREE.Mesh(new THREE.BoxGeometry(1.2, 1.4, 0.8), fuelMaterial);
+      fuel.position.set(point.x, point.y + 1.5, point.z);
+      fuel.name = 'Hill road fuel';
+      drivePickupGroup.add(fuel);
+      driveFuelField.push({ mesh: fuel, collected: false });
+    }
+    drivePickupGroup.visible = false;
+    world.add(drivePickupGroup);
     worldRoadBuilt = true;
   }
 
@@ -1797,7 +1837,8 @@
     driveHud.textContent =
       'Gear ' + driveGear + ' · ' + speedKmh + ' km/h · Fuel ' +
       Math.ceil(driveFuel) + '% · Distance ' + Math.floor(driveDistance) + ' m · ' +
-      'W/S drive · A/D steer · Esc exit';
+      driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
+      ' · W/S drive · A/D steer/lean · Esc exit';
   }
 
   function enterDriving() {
@@ -1816,6 +1857,18 @@
     driveDistance = 0;
     driveFuel = 100;
     driveGear = 'D';
+    drivePitch = 0;
+    driveOver = '';
+    driveCoins = 0;
+    for (const coin of driveCoinField) {
+      coin.collected = false;
+      coin.mesh.visible = true;
+    }
+    for (const fuel of driveFuelField) {
+      fuel.collected = false;
+      fuel.mesh.visible = true;
+    }
+    if (drivePickupGroup) drivePickupGroup.visible = true;
     drivingVehicle = vehicle;
     driveHud.hidden = false;
     document.getElementById('world-drive-button').textContent = 'Exit Garage Car';
@@ -1834,6 +1887,7 @@
     vehicle.scale.setScalar(1.4);
     drivingVehicle = null;
     driveSpeed = 0;
+    if (drivePickupGroup) drivePickupGroup.visible = false;
     driveHud.hidden = true;
     document.getElementById('world-drive-button').textContent = 'Drive Garage Car';
     document.getElementById('world-race-button').disabled = false;
@@ -1862,6 +1916,11 @@
 
   function updateDriving(dt) {
     if (!drivingVehicle) return;
+    if (driveOver) {
+      updateDriveCamera();
+      setDriveHud();
+      return;
+    }
     const throttle = driveKeys.has('KeyW') ? 1 : 0;
     const brake = driveKeys.has('KeyS') ? 1 : 0;
     const steering = (driveKeys.has('KeyD') ? 1 : 0) - (driveKeys.has('KeyA') ? 1 : 0);
@@ -1880,11 +1939,44 @@
       drivingVehicle.rotation.y = driveYaw;
     }
     drivingVehicle.translateZ(driveSpeed * dt);
-    drivingVehicle.position.y = terrainHeight(drivingVehicle.position.x, drivingVehicle.position.z) + 1.1;
+    const groundHeight = terrainHeight(drivingVehicle.position.x, drivingVehicle.position.z);
+    const forwardGround = drivingVehicle.position.clone().add(
+      new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(3)
+    );
+    const rearGround = drivingVehicle.position.clone().add(
+      new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(-3)
+    );
+    const targetPitch = -Math.atan2(
+      terrainHeight(forwardGround.x, forwardGround.z) - terrainHeight(rearGround.x, rearGround.z),
+      6
+    );
+    drivePitch += (targetPitch - drivePitch) * Math.min(1, dt * 5);
+    drivingVehicle.position.y = groundHeight + 1.1;
+    drivingVehicle.rotation.set(drivePitch, driveYaw, steering * 0.025);
     if (Math.abs(driveSpeed) < 0.25) driveGear = 'N';
     else if (driveSpeed < 0) driveGear = 'R';
     else driveGear = 'D';
     driveDistance += Math.abs(driveSpeed) * dt;
+    for (const coin of driveCoinField) {
+      if (coin.collected) continue;
+      coin.mesh.rotation.y += dt * 2.8;
+      if (coin.mesh.position.distanceTo(drivingVehicle.position) < 3.2) {
+        coin.collected = true;
+        coin.mesh.visible = false;
+        driveCoins++;
+      }
+    }
+    for (const fuel of driveFuelField) {
+      if (fuel.collected) continue;
+      fuel.mesh.rotation.y += dt * 1.4;
+      if (fuel.mesh.position.distanceTo(drivingVehicle.position) < 3.5) {
+        fuel.collected = true;
+        fuel.mesh.visible = false;
+        driveFuel = Math.min(100, driveFuel + 35);
+      }
+    }
+    if (driveFuel <= 0) driveOver = 'Out of fuel';
+    else if (Math.abs(drivePitch) > 1.35) driveOver = 'Flipped over';
     updateDriveCamera();
     setDriveHud();
   }
