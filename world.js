@@ -1381,17 +1381,100 @@
     add([0.34, 0.12, 0.12], body, [1.3, 1.82, 0.18]);
 
     if (type === 'Jeep') {
-      add([2.4, 0.28, 0.2], materials.trim, [0, 0.76, 2.92]);
-      add([1.35, 0.54, 0.08], materials.grille, [0, 1.12, 2.83]);
-      for (const x of [-0.82, 0.82]) {
-        add([0.42, 0.32, 0.12], materials.lamp, [x, 1.44, 2.77]);
+      add([2.48, 0.32, 0.24], chrome, [0, 0.72, 3.02]);
+      add([2.48, 0.32, 0.24], chrome, [0, 0.72, -2.98]);
+      add([1.78, 0.58, 0.09], darkGlass, [0, 2.22, 0.94], [-0.24, 0, 0]);
+      add([1.82, 0.18, 0.18], materials.trim, [0, 2.82, -0.25]);
+
+      add([1.62, 0.64, 0.12], materials.grille, [0, 1.18, 2.88]);
+      for (let x = -0.58; x <= 0.58; x += 0.29) {
+        add([0.055, 0.5, 0.025], chrome, [x, 1.18, 2.95]);
       }
+      for (const x of [-0.82, 0.82]) {
+        add([0.46, 0.38, 0.14], materials.lamp, [x, 1.44, 2.92]);
+        add([0.13, 0.13, 0.12], chrome, [x, 1.44, 3.01]);
+      }
+
+      add([1.96, 0.07, 0.06], materials.trim, [0, 1.62, 2.92]);
+      add([0.08, 0.82, 0.08], materials.trim, [-1.04, 2.18, 0.98]);
+      add([0.08, 0.82, 0.08], materials.trim, [1.04, 2.18, 0.98]);
+      add([1.96, 0.08, 0.08], materials.trim, [0, 2.58, 0.98]);
+      add([0.9, 0.08, 0.08], darkGlass, [-0.51, 2.18, 1.02], [0, 0, -0.18]);
+      add([0.9, 0.08, 0.08], darkGlass, [0.51, 2.18, 1.02], [0, 0, 0.18]);
+
+      for (const x of [-1.12, 1.12]) {
+        add([0.05, 0.5, 0.06], body, [x, 1.98, 0.15]);
+        add([0.05, 0.5, 0.06], body, [x, 1.98, -0.95]);
+        add([0.18, 0.12, 0.32], darkGlass, [x * 1.12, 2.25, 0.72]);
+        add([0.16, 0.16, 0.08], chrome, [x * 1.22, 2.3, 0.72]);
+        add([0.12, 0.12, 0.7], materials.trim, [x * 1.2, 1.2, -0.25]);
+      }
+      add([0.07, 0.07, 0.72], materials.trim, [-0.7, 1.45, 0.15]);
+      add([0.07, 0.07, 0.72], materials.trim, [0.7, 1.45, 0.15]);
+      add([0.18, 0.18, 0.08], chrome, [-0.72, 1.62, 0.9]);
+      add([0.18, 0.18, 0.08], chrome, [0.72, 1.62, 0.9]);
+
+      for (const x of [-1.18, 1.18]) {
+        for (const z of [-1.88, 1.88]) {
+          const fender = new THREE.Mesh(
+            new THREE.TorusGeometry(0.78, 0.12, 8, 18, Math.PI),
+            body
+          );
+          fender.position.set(x, 0.88, z);
+          fender.rotation.set(0, Math.PI / 2, 0);
+          fender.castShadow = true;
+          vehicle.add(fender);
+        }
+      }
+
+      for (const x of [-1.45, 1.45]) {
+        const towHook = new THREE.Mesh(
+          new THREE.TorusGeometry(0.12, 0.035, 6, 12),
+          chrome
+        );
+        towHook.position.set(x * 0.78, 0.74, 3.16);
+        towHook.rotation.x = Math.PI / 2;
+        towHook.castShadow = true;
+        vehicle.add(towHook);
+      }
+
+      const rollBarMaterial = materials.trim;
+      for (const x of [-0.98, 0.98]) {
+        for (const z of [-1.05, 0.75]) {
+          const pillar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.055, 0.055, 1.48, 8),
+            rollBarMaterial
+          );
+          pillar.position.set(x, 2.18, z);
+          pillar.castShadow = true;
+          vehicle.add(pillar);
+        }
+      }
+      for (const z of [-1.05, 0.75]) {
+        const crossBar = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.055, 0.055, 2.08, 8),
+          rollBarMaterial
+        );
+        crossBar.position.set(0, 2.92, z);
+        crossBar.rotation.z = Math.PI / 2;
+        crossBar.castShadow = true;
+        vehicle.add(crossBar);
+      }
+      add([2.0, 0.12, 1.95], body, [0, 3.0, -0.14]);
+
       const spareGeometry = new THREE.CylinderGeometry(0.64, 0.64, 0.42, 10);
       spareGeometry.rotateX(Math.PI / 2);
-      const spare = new THREE.Mesh(spareGeometry, materials.rubber);
-      spare.position.set(0, 1.5, -3.0);
+      const spare = new THREE.Mesh(spareGeometry, tire);
+      spare.position.set(0, 1.52, -3.14);
+      spare.castShadow = true;
       vehicle.add(spare);
-      add([2.0, 0.14, 0.12], materials.trim, [0, 2.77, -0.25]);
+      const spareHub = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.46, 10), chrome);
+      spareHub.geometry.rotateX(Math.PI / 2);
+      spareHub.position.set(0, 1.52, -3.37);
+      spareHub.castShadow = true;
+      vehicle.add(spareHub);
+      add([0.46, 0.32, 0.12], brake, [-0.78, 1.1, -3.12]);
+      add([0.46, 0.32, 0.12], brake, [0.78, 1.1, -3.12]);
     } else if (type === 'Pickup') {
       add([2.14, 0.22, 1.7], materials.grille, [0, 1.26, -2.0]);
       add([0.14, 0.72, 1.8], body, [-1.08, 1.7, -2.0]);
