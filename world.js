@@ -1344,6 +1344,8 @@
     const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14272d, roughness: 0.12, metalness: 0.38 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xb6bfba, roughness: 0.22, metalness: 0.78 });
     const tire = new THREE.MeshStandardMaterial({ color: 0x101313, roughness: 0.94 });
+    const tireTread = new THREE.MeshStandardMaterial({ color: 0x1b201d, roughness: 0.98 });
+    const wheelRim = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 0.42, metalness: 0.72 });
     const brake = new THREE.MeshStandardMaterial({ color: 0x8c2d20, roughness: 0.48, metalness: 0.32 });
     const add = (size, material, position, rotation) => addBaseBox(vehicle, size, material, position, rotation);
 
@@ -1351,27 +1353,55 @@
     add([2.25, 0.45, 1.65], body, [0, 1.37, 1.8]);
     add([2.18, 0.34, 1.1], body, [0, 1.33, -2.05]);
 
-    const tireGeometry = new THREE.CylinderGeometry(0.64, 0.64, 0.42, 10);
+    const tireGeometry = new THREE.CylinderGeometry(0.8, 0.8, 0.64, 20, 1);
     tireGeometry.rotateZ(Math.PI / 2);
-    const hubGeometry = new THREE.CylinderGeometry(0.27, 0.27, 0.45, 8);
+    const hubGeometry = new THREE.CylinderGeometry(0.34, 0.34, 0.7, 12);
     hubGeometry.rotateZ(Math.PI / 2);
     if (!vehicle.userData.wheels) vehicle.userData.wheels = [];
-    for (const x of [-1.18, 1.18]) {
+    for (const x of [-1.47, 1.47]) {
       for (const z of [-1.88, 1.88]) {
+        const wheel = new THREE.Group();
+        wheel.position.set(x, 0.82, z);
+        vehicle.userData.wheels.push(wheel);
+        vehicle.add(wheel);
+
         const tireMesh = new THREE.Mesh(tireGeometry, tire);
-        tireMesh.position.set(x, 0.65, z);
         tireMesh.castShadow = true;
-        vehicle.userData.wheels.push(tireMesh);
-        vehicle.add(tireMesh);
-        const hub = new THREE.Mesh(hubGeometry, chrome);
-        hub.position.set(x * 1.16, 0.65, z);
-        hub.castShadow = true;
-        vehicle.add(hub);
-        const brakeDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.46, 12),
-          brake);
-        brakeDisc.geometry.rotateZ(Math.PI / 2);
-        brakeDisc.position.set(x * 1.19, 0.65, z);
-        vehicle.add(brakeDisc);
+        wheel.add(tireMesh);
+        const treadGeometry = new THREE.BoxGeometry(0.62, 0.15, 0.22);
+        for (let tread = 0; tread < 20; tread++) {
+          const angle = tread / 20 * Math.PI * 2;
+          const lug = new THREE.Mesh(treadGeometry, tireTread);
+          lug.position.set(0, Math.cos(angle) * 0.78, Math.sin(angle) * 0.78);
+          lug.rotation.x = angle;
+          lug.castShadow = true;
+          wheel.add(lug);
+        }
+        for (const side of [-1, 1]) {
+          const rim = new THREE.Mesh(hubGeometry, wheelRim);
+          rim.position.x = side * 0.025;
+          rim.castShadow = true;
+          wheel.add(rim);
+          const ring = new THREE.Mesh(
+            new THREE.TorusGeometry(0.28, 0.035, 8, 20),
+            chrome
+          );
+          ring.rotation.y = Math.PI / 2;
+          ring.position.x = side * 0.34;
+          wheel.add(ring);
+          const cap = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.105, 0.105, 0.72, 10),
+            chrome
+          );
+          cap.rotation.z = Math.PI / 2;
+          wheel.add(cap);
+        }
+        const brakeDisc = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.2, 0.2, 0.5, 16),
+          brake
+        );
+        brakeDisc.rotation.z = Math.PI / 2;
+        wheel.add(brakeDisc);
       }
     }
 
