@@ -1943,6 +1943,7 @@
     const AudioContextClass = window.AudioContext || window.webkitAudioContext;
     if (!AudioContextClass) return;
     const context = new AudioContextClass();
+    if (context.state === 'suspended') context.resume().catch(() => {});
     const master = context.createGain();
     master.gain.value = 0.0;
     master.connect(context.destination);
@@ -2032,7 +2033,7 @@
     vehicleAudioEnabled = enabled;
     const button = document.getElementById('world-sound-button');
     if (button) button.textContent = 'Sound: ' + (enabled ? 'On' : 'Off');
-    if (enabled && drivingVehicle) startVehicleAudio();
+    if (enabled && (drivingVehicle || racingActive)) startVehicleAudio();
     if (!enabled) stopVehicleAudio();
   }
 
