@@ -51,6 +51,8 @@
   const driveFuelField = [];
   const drivableVehicles = [];
   const driveKeys = new Set();
+  let vehicleAudio = null;
+  let vehicleAudioEnabled = true;
   let racingActive = false;
   let raceCanvas = null;
   let raceContext = null;
@@ -164,6 +166,7 @@
     '<button id="world-city-focus" type="button">Find Lost City</button>' +
     '<button id="world-garage-focus" type="button">Garage</button>' +
     '<button id="world-drive-button" type="button">Drive Garage Car</button>' +
+    '<button id="world-sound-button" type="button">Sound: On</button>' +
     '<button id="world-race-button" type="button">Hill Climb</button>' +
     '<label for="world-quality">Quality</label><select id="world-quality" aria-label="World quality">' +
     '<option>Low</option><option selected>Medium</option><option>High</option></select>' +
@@ -1352,11 +1355,13 @@
     tireGeometry.rotateZ(Math.PI / 2);
     const hubGeometry = new THREE.CylinderGeometry(0.27, 0.27, 0.45, 8);
     hubGeometry.rotateZ(Math.PI / 2);
+    if (!vehicle.userData.wheels) vehicle.userData.wheels = [];
     for (const x of [-1.18, 1.18]) {
       for (const z of [-1.88, 1.88]) {
         const tireMesh = new THREE.Mesh(tireGeometry, tire);
         tireMesh.position.set(x, 0.65, z);
         tireMesh.castShadow = true;
+        vehicle.userData.wheels.push(tireMesh);
         vehicle.add(tireMesh);
         const hub = new THREE.Mesh(hubGeometry, chrome);
         hub.position.set(x * 1.16, 0.65, z);
@@ -1387,6 +1392,22 @@
       add([2.48, 0.32, 0.24], chrome, [0, 0.72, -2.98]);
       add([1.78, 0.58, 0.09], darkGlass, [0, 2.22, 0.94], [-0.24, 0, 0]);
       add([1.82, 0.18, 0.18], materials.trim, [0, 2.82, -0.25]);
+      add([1.88, 0.1, 0.5], body, [0, 1.82, 1.72]);
+      for (const x of [-0.58, 0.58]) {
+        add([0.035, 0.025, 0.36], chrome, [x, 2.23, 0.87], [-0.28, 0, 0]);
+      }
+      for (const x of [-1.32, 1.32]) {
+        add([0.12, 0.12, 1.25], materials.trim, [x, 0.82, 0.02]);
+        add([0.32, 0.08, 0.16], chrome, [x, 1.02, 0.72]);
+      }
+      const antenna = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.018, 0.018, 1.15, 7),
+        chrome
+      );
+      antenna.position.set(-1.08, 3.22, -0.82);
+      antenna.rotation.z = -0.12;
+      antenna.castShadow = true;
+      vehicle.add(antenna);
 
       add([1.62, 0.64, 0.12], materials.grille, [0, 1.18, 2.88]);
       for (let x = -0.58; x <= 0.58; x += 0.29) {
@@ -1917,6 +1938,104 @@
     phi = Math.acos((camera.position.y - target.y) / camera.position.distanceTo(target));
   }
 
+  function startVehicleAudio() {
+    if (!vehicleAudioEnabled || vehicleAudio) return;
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) return;
+    const context = new AudioContextClass();
+    const master = context.createGain();
+    master.gain.value = 0.0;
+    master.connect(context.destination);
+
+    const engine = context.createOscillator();
+    engine.type = 'sawtooth';
+    const engineGain = context.createGain();
+    engineGain.gain.value = 0.16;
+    engine.connect(engineGain).connect(master);
+
+    const low = context.createOscillator();
+    low.type = 'triangle';
+    const lowGain = context.createGain();
+    lowGain.gain.value = 0.22;
+    low.connect(lowGain).connect(master);
+
+    const filter = context.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 420;
+    engineGain.disconnect();
+    engineGain.connect(filter).connect(master);
+    lowGain.disconnect();
+    lowGain.connect(filter);
+
+    engine.start();
+    low.start();
+    vehicleAudio = { context, master, engine, low, filter };
+  }
+
+  function stopVehicleAudio() {
+    if (!vehicleAudio) return;
+    const audio = vehicleAudio;
+    vehicleAudio = null;
+    const now = audio.context.currentTime;
+    audio.master.gain.cancelScheduledValues(now);
+    audio.master.gain.setTargetAtTime(0, now, 0.08);
+    window.setTimeout(() => {
+      try {
+        audio.engine.stop();
+        audio.low.stop();
+        audio.context.close();
+      } catch (error) {}
+    }, 180);
+  }
+
+  function updateRaceVehicleAudio(throttle, braking) {
+    if (!vehicleAudio || !vehicleAudioEnabled || !raceCar) return;
+    const audio = vehicleAudio;
+    const speed = Math.abs(raceCar.vx);
+    const rpm = 38 + speed * 6.5 + throttle * 18;
+    audio.engine.frequency.setTargetAtTime(rpm, audio.context.currentTime, 0.07);
+    audio.low.frequency.setTargetAtTime(rpm * 0.46, audio.context.currentTime, 0.09);
+    audio.filter.frequency.setTargetAtTime(390 + speed * 34 + throttle * 240, audio.context.currentTime, 0.07);
+    const volume = 0.026 + Math.min(0.075, speed * 0.006) + throttle * 0.018;
+    audio.master.gain.setTargetAtTime(braking ? volume * 0.65 : volume, audio.context.currentTime, 0.06);
+  }
+
+  function updateVehicleAudio(throttle, braking) {
+    if (!vehicleAudio || !vehicleAudioEnabled) return;
+    const audio = vehicleAudio;
+    const rpm = 34 + Math.abs(driveSpeed) * 4.1 + throttle * 18;
+    audio.engine.frequency.setTargetAtTime(rpm, audio.context.currentTime, 0.08);
+    audio.low.frequency.setTargetAtTime(rpm * 0.48, audio.context.currentTime, 0.1);
+    audio.filter.frequency.setTargetAtTime(360 + Math.abs(driveSpeed) * 18 + throttle * 220, audio.context.currentTime, 0.08);
+    const volume = vehicleAudioEnabled && drivingVehicle ? 0.028 + Math.min(0.075, Math.abs(driveSpeed) * 0.0022) + throttle * 0.018 : 0;
+    audio.master.gain.setTargetAtTime(braking ? volume * 0.7 : volume, audio.context.currentTime, 0.06);
+  }
+
+  function playVehicleHorn() {
+    if (!vehicleAudioEnabled || !vehicleAudio) return;
+    const context = vehicleAudio.context;
+    const now = context.currentTime;
+    const horn = context.createOscillator();
+    const gain = context.createGain();
+    horn.type = 'square';
+    horn.frequency.setValueAtTime(220, now);
+    horn.frequency.setValueAtTime(196, now + 0.12);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.09, now + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.38);
+    horn.connect(gain).connect(context.destination);
+    horn.start(now);
+    horn.stop(now + 0.4);
+  }
+
+  function setVehicleSoundEnabled(enabled) {
+    vehicleAudioEnabled = enabled;
+    const button = document.getElementById('world-sound-button');
+    if (button) button.textContent = 'Sound: ' + (enabled ? 'On' : 'Off');
+    if (enabled && drivingVehicle) startVehicleAudio();
+    if (!enabled) stopVehicleAudio();
+  }
+
   function setDriveHud() {
     const speedKmh = Math.round(Math.abs(driveSpeed) * 3.6);
     driveHud.textContent =
@@ -1924,7 +2043,7 @@
       Math.ceil(driveFuel) + '% · Distance ' + Math.floor(driveDistance) + ' m · ' +
       driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
       ' · ↑ accelerate · ↓ brake · ←/→ steer · C camera ' +
-      (driveCameraMode + 1) + '/3 · Esc exit';
+      (driveCameraMode + 1) + '/3 · H horn · Esc exit';
   }
 
   function enterDriving() {
@@ -1961,6 +2080,7 @@
     if (homeBaseApron) homeBaseApron.visible = false;
     drivingVehicle = vehicle;
     driveHud.hidden = false;
+    startVehicleAudio();
     document.getElementById('world-drive-button').textContent = 'Exit Garage Car';
     document.getElementById('world-race-button').disabled = true;
     updateDriveCamera();
@@ -1980,6 +2100,7 @@
     if (drivePickupGroup) drivePickupGroup.visible = false;
     if (homeBaseApron) homeBaseApron.visible = true;
     driveHud.hidden = true;
+    stopVehicleAudio();
     document.getElementById('world-drive-button').textContent = 'Drive Garage Car';
     document.getElementById('world-race-button').disabled = false;
   }
@@ -2032,6 +2153,12 @@
     } else {
       driveSpeed *= Math.exp(-1.2 * dt);
     }
+    if (drivingVehicle.userData.wheels) {
+      for (const wheel of drivingVehicle.userData.wheels) {
+        wheel.rotation.x -= driveSpeed * dt / 0.64;
+      }
+    }
+    updateVehicleAudio(throttle, brake);
     if (steering && Math.abs(driveSpeed) > 0.4) {
       driveYaw += steering * dt * 1.15 * Math.min(1, Math.abs(driveSpeed) / 7) *
         (driveSpeed < 0 ? -1 : 1);
@@ -2149,6 +2276,7 @@
     racingActive = true;
     raceKeys.clear();
     raceTouchControls.clear();
+    startVehicleAudio();
     resizeRaceCanvas();
     resetRacing();
     raceLastTime = performance.now();
@@ -2160,6 +2288,7 @@
     raceKeys.clear();
     raceTouchControls.clear();
     raceOverlay.hidden = true;
+    stopVehicleAudio();
     panel.hidden = !active;
     const width = window.innerWidth;
     const height = window.innerHeight;
@@ -2177,6 +2306,7 @@
     const throttle = raceInput('accelerate') ? 1 : 0;
     const braking = raceInput('brake');
     const lean = (raceInput('leanBack') ? 1 : 0) - (raceInput('leanForward') ? 1 : 0);
+    updateRaceVehicleAudio(throttle, braking);
     const steps = 4;
     const step = Math.min(dt, 0.06) / steps;
 
@@ -2318,6 +2448,36 @@
       ctx.strokeStyle = '#3a3028';
       ctx.lineWidth = 0.06;
       ctx.strokeRect(-1.38, 0.04, 0.42, 0.26);
+    }
+    if (raceCarType === 'Jeep') {
+      ctx.strokeStyle = '#aab2aa';
+      ctx.lineWidth = 0.035;
+      ctx.strokeRect(-1.62, -0.02, 0.4, 0.23);
+      ctx.beginPath();
+      for (let x = -1.55; x <= -1.25; x += 0.08) {
+        ctx.moveTo(x, -0.02);
+        ctx.lineTo(x, 0.21);
+      }
+      ctx.stroke();
+      ctx.fillStyle = '#fff0a1';
+      ctx.beginPath();
+      ctx.arc(-1.46, 0.34, 0.1, 0, Math.PI * 2);
+      ctx.arc(-1.62, 0.34, 0.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#4a5045';
+      ctx.lineWidth = 0.05;
+      ctx.beginPath();
+      ctx.moveTo(-0.78, 1.03);
+      ctx.lineTo(-0.78, 1.22);
+      ctx.lineTo(0.62, 1.22);
+      ctx.lineTo(0.62, 1.03);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(-1.8, -0.03, 0.27, 0, Math.PI * 2);
+      ctx.fillStyle = '#252a2a';
+      ctx.fill();
+      ctx.strokeStyle = '#101414';
+      ctx.stroke();
     }
     ctx.fillStyle = '#ffe18a';
     ctx.fillRect(1.45, 0.06, 0.13, 0.12);
@@ -2634,6 +2794,9 @@
   document.getElementById('world-city-focus').addEventListener('click', focusLostCity);
   document.getElementById('world-garage-focus').addEventListener('click', focusGarage);
   document.getElementById('world-drive-button').addEventListener('click', toggleDriving);
+  document.getElementById('world-sound-button').addEventListener('click', () => {
+    setVehicleSoundEnabled(!vehicleAudioEnabled);
+  });
   document.getElementById('world-race-button').addEventListener('click', openRacingMode);
   document.getElementById('world-race-exit').addEventListener('click', closeRacingMode);
   document.getElementById('world-race-restart').addEventListener('click', () => {
@@ -2720,6 +2883,11 @@
           updateDriveCamera();
           setDriveHud();
         }
+        return;
+      }
+      if (event.code === 'KeyH') {
+        event.preventDefault();
+        if (!event.repeat) playVehicleHorn();
         return;
       }
       if (/^(KeyW|KeyA|KeyS|KeyD|ArrowUp|ArrowDown|ArrowLeft|ArrowRight)$/.test(event.code)) {
