@@ -51,6 +51,7 @@
   const driveFuelField = [];
   const drivableVehicles = [];
   const driveKeys = new Set();
+  const defaultCameraFov = camera.fov;
   let vehicleAudio = null;
   let vehicleAudioEnabled = true;
   let racingActive = false;
@@ -1344,63 +1345,91 @@
     const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14272d, roughness: 0.12, metalness: 0.38 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xb6bfba, roughness: 0.22, metalness: 0.78 });
     const tire = new THREE.MeshStandardMaterial({ color: 0x101313, roughness: 0.94 });
-    const tireTread = new THREE.MeshStandardMaterial({ color: 0x1b201d, roughness: 0.98 });
+    const tireTread = new THREE.MeshStandardMaterial({ color: 0x303630, roughness: 0.98 });
     const wheelRim = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 0.42, metalness: 0.72 });
     const brake = new THREE.MeshStandardMaterial({ color: 0x8c2d20, roughness: 0.48, metalness: 0.32 });
     const add = (size, material, position, rotation) => addBaseBox(vehicle, size, material, position, rotation);
+    const isJeep = type === 'Jeep';
+    const wheelRadius = isJeep ? 0.8 : 0.64;
+    const wheelWidth = isJeep ? 0.64 : 0.42;
+    const wheelSide = isJeep ? 1.47 : 1.18;
+    const wheelHeight = isJeep ? 0.82 : 0.65;
+    const rimRadius = isJeep ? 0.34 : 0.27;
+    vehicle.userData.wheelRadius = wheelRadius;
+    const tireGeometry = new THREE.CylinderGeometry(wheelRadius, wheelRadius, wheelWidth, isJeep ? 20 : 10, 1);
+    tireGeometry.rotateZ(Math.PI / 2);
+    const hubGeometry = new THREE.CylinderGeometry(rimRadius, rimRadius, wheelWidth + 0.06, 12);
+    hubGeometry.rotateZ(Math.PI / 2);
+    const treadGeometry = new THREE.BoxGeometry(wheelWidth - 0.02, 0.15, 0.22);
+    const rimRingGeometry = new THREE.TorusGeometry(rimRadius * 0.84, 0.035, 8, 20);
+    const sidewallRingGeometry = new THREE.TorusGeometry(wheelRadius * 0.86, 0.018, 6, 24);
+    const wheelCapGeometry = new THREE.CylinderGeometry(0.105, 0.105, 0.08, 10);
+    wheelCapGeometry.rotateZ(Math.PI / 2);
+    const wheelSpokeGeometry = new THREE.BoxGeometry(0.07, 0.11, 0.21);
+    const lugGeometry = new THREE.SphereGeometry(0.035, 8, 6);
+    const brakeGeometry = new THREE.CylinderGeometry(0.2, 0.2, 0.5, 16);
+    brakeGeometry.rotateZ(Math.PI / 2);
 
     add([2.35, 0.7, 5.6], body, [0, 1.02, 0]);
     add([2.25, 0.45, 1.65], body, [0, 1.37, 1.8]);
     add([2.18, 0.34, 1.1], body, [0, 1.33, -2.05]);
 
-    const tireGeometry = new THREE.CylinderGeometry(0.8, 0.8, 0.64, 20, 1);
-    tireGeometry.rotateZ(Math.PI / 2);
-    const hubGeometry = new THREE.CylinderGeometry(0.34, 0.34, 0.7, 12);
-    hubGeometry.rotateZ(Math.PI / 2);
     if (!vehicle.userData.wheels) vehicle.userData.wheels = [];
-    for (const x of [-1.47, 1.47]) {
+    for (const x of [-wheelSide, wheelSide]) {
       for (const z of [-1.88, 1.88]) {
         const wheel = new THREE.Group();
-        wheel.position.set(x, 0.82, z);
+        wheel.position.set(x, wheelHeight, z);
+        wheel.userData.steering = z > 0;
         vehicle.userData.wheels.push(wheel);
         vehicle.add(wheel);
 
         const tireMesh = new THREE.Mesh(tireGeometry, tire);
         tireMesh.castShadow = true;
         wheel.add(tireMesh);
-        const treadGeometry = new THREE.BoxGeometry(0.62, 0.15, 0.22);
-        for (let tread = 0; tread < 20; tread++) {
-          const angle = tread / 20 * Math.PI * 2;
-          const lug = new THREE.Mesh(treadGeometry, tireTread);
-          lug.position.set(0, Math.cos(angle) * 0.78, Math.sin(angle) * 0.78);
-          lug.rotation.x = angle;
-          lug.castShadow = true;
-          wheel.add(lug);
+        if (isJeep) {
+          for (let tread = 0; tread < 20; tread++) {
+            const angle = tread / 20 * Math.PI * 2;
+            const lug = new THREE.Mesh(treadGeometry, tireTread);
+            lug.position.set(0, Math.cos(angle) * 0.78, Math.sin(angle) * 0.78);
+            lug.rotation.x = angle;
+            lug.castShadow = true;
+            wheel.add(lug);
+          }
         }
+        const rim = new THREE.Mesh(hubGeometry, wheelRim);
+        rim.castShadow = true;
+        wheel.add(rim);
         for (const side of [-1, 1]) {
-          const rim = new THREE.Mesh(hubGeometry, wheelRim);
-          rim.position.x = side * 0.025;
-          rim.castShadow = true;
-          wheel.add(rim);
-          const ring = new THREE.Mesh(
-            new THREE.TorusGeometry(0.28, 0.035, 8, 20),
-            chrome
-          );
+          if (isJeep) {
+            const sidewallRing = new THREE.Mesh(sidewallRingGeometry, tireTread);
+            sidewallRing.rotation.y = Math.PI / 2;
+            sidewallRing.position.x = side * (wheelWidth / 2 + 0.008);
+            wheel.add(sidewallRing);
+          }
+          const ring = new THREE.Mesh(rimRingGeometry, chrome);
           ring.rotation.y = Math.PI / 2;
-          ring.position.x = side * 0.34;
+          ring.position.x = side * (wheelWidth / 2 + 0.015);
           wheel.add(ring);
-          const cap = new THREE.Mesh(
-            new THREE.CylinderGeometry(0.105, 0.105, 0.72, 10),
-            chrome
-          );
-          cap.rotation.z = Math.PI / 2;
+          const cap = new THREE.Mesh(wheelCapGeometry, chrome);
+          cap.position.x = side * (wheelWidth / 2 + 0.025);
           wheel.add(cap);
+          if (isJeep) {
+            for (let spoke = 0; spoke < 5; spoke++) {
+              const angle = spoke / 5 * Math.PI * 2;
+              const spokeMesh = new THREE.Mesh(wheelSpokeGeometry, chrome);
+              spokeMesh.position.set(side * (wheelWidth / 2 + 0.025),
+                Math.cos(angle) * 0.2, Math.sin(angle) * 0.2);
+              spokeMesh.rotation.x = angle;
+              wheel.add(spokeMesh);
+              const lug = new THREE.Mesh(lugGeometry, chrome);
+              lug.position.set(side * (wheelWidth / 2 + 0.055),
+                Math.cos(angle + Math.PI / 5) * 0.27,
+                Math.sin(angle + Math.PI / 5) * 0.27);
+              wheel.add(lug);
+            }
+          }
         }
-        const brakeDisc = new THREE.Mesh(
-          new THREE.CylinderGeometry(0.2, 0.2, 0.5, 16),
-          brake
-        );
-        brakeDisc.rotation.z = Math.PI / 2;
+        const brakeDisc = new THREE.Mesh(brakeGeometry, brake);
         wheel.add(brakeDisc);
       }
     }
@@ -1467,13 +1496,13 @@
       add([0.18, 0.18, 0.08], chrome, [-0.72, 1.62, 0.9]);
       add([0.18, 0.18, 0.08], chrome, [0.72, 1.62, 0.9]);
 
-      for (const x of [-1.18, 1.18]) {
+      for (const x of [-1.47, 1.47]) {
         for (const z of [-1.88, 1.88]) {
           const fender = new THREE.Mesh(
-            new THREE.TorusGeometry(0.78, 0.12, 8, 18, Math.PI),
+            new THREE.TorusGeometry(0.98, 0.105, 8, 24, Math.PI),
             body
           );
-          fender.position.set(x, 0.88, z);
+          fender.position.set(x, 0.82, z);
           fender.rotation.set(0, Math.PI / 2, 0);
           fender.castShadow = true;
           vehicle.add(fender);
@@ -1515,13 +1544,13 @@
       }
       add([2.0, 0.12, 1.95], body, [0, 3.0, -0.14]);
 
-      const spareGeometry = new THREE.CylinderGeometry(0.64, 0.64, 0.42, 10);
+      const spareGeometry = new THREE.CylinderGeometry(0.8, 0.8, 0.64, 20);
       spareGeometry.rotateX(Math.PI / 2);
       const spare = new THREE.Mesh(spareGeometry, tire);
       spare.position.set(0, 1.52, -3.14);
       spare.castShadow = true;
       vehicle.add(spare);
-      const spareHub = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 0.46, 10), chrome);
+      const spareHub = new THREE.Mesh(new THREE.CylinderGeometry(0.34, 0.34, 0.68, 12), wheelRim);
       spareHub.geometry.rotateX(Math.PI / 2);
       spareHub.position.set(0, 1.52, -3.37);
       spareHub.castShadow = true;
@@ -2011,11 +2040,9 @@
     audio.master.gain.cancelScheduledValues(now);
     audio.master.gain.setTargetAtTime(0, now, 0.08);
     window.setTimeout(() => {
-      try {
-        audio.engine.stop();
-        audio.low.stop();
-        audio.context.close();
-      } catch (error) {}
+      audio.engine.stop();
+      audio.low.stop();
+      audio.context.close();
     }, 180);
   }
 
@@ -2084,7 +2111,7 @@
     if (!vehicle) return;
     const spawn = driveRoadCurve.getPoint(0.01);
     const roadDirection = driveRoadCurve.getTangent(0.01).normalize();
-    spawn.y = terrainHeight(spawn.x, spawn.z) + 1.1;
+    spawn.y = terrainHeight(spawn.x, spawn.z) + 0.05;
     vehicle.updateMatrixWorld(true);
     vehicle.userData.garage.remove(vehicle);
     world.add(vehicle);
@@ -2132,6 +2159,8 @@
     if (homeBaseApron) homeBaseApron.visible = true;
     driveHud.hidden = true;
     stopVehicleAudio();
+    camera.fov = defaultCameraFov;
+    camera.updateProjectionMatrix();
     document.getElementById('world-drive-button').textContent = 'Drive Garage Car';
     document.getElementById('world-race-button').disabled = false;
   }
@@ -2144,17 +2173,21 @@
   function updateDriveCamera() {
     if (!drivingVehicle) return;
     const cameraViews = [
-      { distance: 16, height: 14, targetHeight: 2.6 },
-      { distance: 11, height: 8, targetHeight: 2.2 },
-      { distance: 24, height: 20, targetHeight: 3.2 }
+      { distance: 24, height: 11, targetHeight: 2.5, side: 0.36 },
+      { distance: 17, height: 8, targetHeight: 2.2, side: 0.36 },
+      { distance: 32, height: 16, targetHeight: 3.1, side: 0.36 }
     ];
     const view = cameraViews[driveCameraMode];
+    if (camera.fov !== 66) {
+      camera.fov = 66;
+      camera.updateProjectionMatrix();
+    }
     const focus = drivingVehicle.position.clone();
     focus.y += view.targetHeight;
     const behind = new THREE.Vector3(
-      -Math.sin(driveYaw) * view.distance,
+      (-Math.sin(driveYaw) + Math.cos(driveYaw) * view.side) * view.distance,
       view.height,
-      -Math.cos(driveYaw) * view.distance
+      (-Math.cos(driveYaw) - Math.sin(driveYaw) * view.side) * view.distance
     );
     camera.position.copy(focus).add(behind);
     const ground = terrainHeight(camera.position.x, camera.position.z);
@@ -2185,8 +2218,11 @@
       driveSpeed *= Math.exp(-1.2 * dt);
     }
     if (drivingVehicle.userData.wheels) {
+      const wheelCircumferenceRadius =
+        drivingVehicle.userData.wheelRadius * drivingVehicle.scale.x;
       for (const wheel of drivingVehicle.userData.wheels) {
-        wheel.rotation.x -= driveSpeed * dt / 0.64;
+        wheel.rotation.x -= driveSpeed * dt / wheelCircumferenceRadius;
+        wheel.rotation.y = wheel.userData.steering ? steering * 0.38 : 0;
       }
     }
     updateVehicleAudio(throttle, brake);
@@ -2208,7 +2244,7 @@
       6
     );
     drivePitch += (targetPitch - drivePitch) * Math.min(1, dt * 5);
-    drivingVehicle.position.y = groundHeight + 1.1;
+    drivingVehicle.position.y = groundHeight + 0.05;
     drivingVehicle.rotation.set(drivePitch, driveYaw, steering * 0.025);
     if (Math.abs(driveSpeed) < 0.25) driveGear = 'N';
     else if (driveSpeed < 0) driveGear = 'R';
