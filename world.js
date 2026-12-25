@@ -2442,7 +2442,7 @@
       const wheelCircumferenceRadius =
         drivingVehicle.userData.wheelRadius * drivingVehicle.scale.x;
       for (const wheel of drivingVehicle.userData.wheels) {
-        wheel.rotation.x -= driveSpeed * dt / wheelCircumferenceRadius;
+        wheel.rotation.x += driveSpeed * dt / wheelCircumferenceRadius;
         wheel.rotation.y = wheel.userData.steering ? steering * 0.38 : 0;
       }
     }
