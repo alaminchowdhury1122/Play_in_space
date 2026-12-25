@@ -1,4 +1,4 @@
-"""Build exodata.js for cosmos3d.html.   Run:  python3 exoplanets.py
+"""Build exodata.js for Cosmos 3D.   Run:  python3 code.py
 
 1. Tries the NASA Exoplanet Archive (full list, always up to date).
 2. If NASA can't be reached, falls back to the Open Exoplanet Catalogue on GitHub.
