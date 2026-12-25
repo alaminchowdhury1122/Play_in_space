@@ -99,6 +99,8 @@
       backdrop-filter:blur(10px);box-shadow:0 6px 24px rgba(0,0,0,.2) }
     #world-panel button,#world-panel select { border:1px solid var(--line);border-radius:7px;
       padding:6px 9px;background:var(--field);color:var(--ink);font:inherit }
+    #world-panel input[type="color"] { width:34px;height:30px;padding:2px;border:1px solid var(--line);
+      border-radius:7px;background:var(--field);cursor:pointer }
     #world-panel button { cursor:pointer }
     #world-panel button:disabled { opacity:.45;cursor:not-allowed }
     #world-panel button:hover { border-color:var(--acc);color:var(--acc) }
@@ -114,6 +116,13 @@
       max-width:calc(100vw - 24px);padding:8px 12px;border:1px solid rgba(160,220,255,.35);
       border-radius:8px;background:rgba(3,10,18,.82);color:#e4f2dc;font:12px/1.5 var(--fb);
       text-align:center;pointer-events:none }
+    #world-drive-meter { display:grid;grid-template-columns:auto minmax(110px,220px);gap:8px;
+      align-items:center;justify-content:center;margin-bottom:4px }
+    #world-drive-speed { min-width:78px;font-size:18px;font-variant-numeric:tabular-nums }
+    #world-drive-speed-track { height:7px;overflow:hidden;border-radius:5px;background:rgba(255,255,255,.2) }
+    #world-drive-speed-fill { display:block;width:0;height:100%;border-radius:inherit;
+      background:linear-gradient(90deg,#78d6a0,#f4d35e,#f28a54);transition:width .12s linear }
+    #world-drive-details { display:block }
     body.hideui #world-drive-hud { visibility:hidden }
     #world-race { position:fixed;inset:0;z-index:10;overflow:hidden;background:#82b5c8;color:#f5f2e7;
       font:13px/1.4 var(--fb);touch-action:none }
@@ -154,6 +163,8 @@
       #world-location { white-space:normal;max-width:32vw }
       #world-time { width:66px }
       #world-city-note { left:8px;right:8px;top:8px;max-width:none;padding:8px 10px }
+      #world-drive-hud { left:8px;right:8px;transform:none }
+      #world-drive-meter { grid-template-columns:auto minmax(90px,1fr) }
       #world-race-top { left:6px;right:6px;top:6px;gap:6px;padding:7px }
       #world-race-metrics { width:100%;margin-left:0;justify-content:space-between;gap:6px }
       #world-race-help { display:none }
@@ -170,6 +181,10 @@
     '<button id="world-base-focus" type="button">Find Home Base</button>' +
     '<button id="world-city-focus" type="button">Find Lost City</button>' +
     '<button id="world-garage-focus" type="button">Garage</button>' +
+    '<label for="world-car-model">Car</label><select id="world-car-model" aria-label="Car design">' +
+    '<option value="Jeep">Jeep</option><option value="Pickup">Pickup</option>' +
+    '<option value="Sports car">Sports car</option></select>' +
+    '<label for="world-car-paint">Paint</label><input id="world-car-paint" type="color" value="#536846" aria-label="Car paint color">' +
     '<button id="world-drive-button" type="button">Drive Garage Car</button>' +
     '<button id="world-sound-button" type="button">Sound: On</button>' +
     '<button id="world-race-button" type="button">Hill Climb</button>' +
@@ -187,8 +202,27 @@
   driveHud.id = 'world-drive-hud';
   driveHud.hidden = true;
   driveHud.setAttribute('role', 'status');
-  driveHud.textContent = '';
+  const driveMeter = document.createElement('div');
+  driveMeter.id = 'world-drive-meter';
+  driveMeter.setAttribute('role', 'meter');
+  driveMeter.setAttribute('aria-label', 'Vehicle speed');
+  driveMeter.setAttribute('aria-valuemin', '0');
+  driveMeter.setAttribute('aria-valuenow', '0');
+  const driveSpeedReadout = document.createElement('strong');
+  driveSpeedReadout.id = 'world-drive-speed';
+  driveSpeedReadout.textContent = '0 km/h';
+  const driveSpeedTrack = document.createElement('div');
+  driveSpeedTrack.id = 'world-drive-speed-track';
+  const driveSpeedFill = document.createElement('span');
+  driveSpeedFill.id = 'world-drive-speed-fill';
+  driveSpeedTrack.appendChild(driveSpeedFill);
+  driveMeter.append(driveSpeedReadout, driveSpeedTrack);
+  const driveDetails = document.createElement('span');
+  driveDetails.id = 'world-drive-details';
+  driveHud.append(driveMeter, driveDetails);
   document.body.appendChild(driveHud);
+  const carModelSelect = document.getElementById('world-car-model');
+  const carPaintInput = document.getElementById('world-car-paint');
 
   const raceOverlay = document.createElement('section');
   raceOverlay.id = 'world-race';
@@ -377,6 +411,12 @@
     const baseDistance = Math.hypot(x - homeBaseSite.x, z - homeBaseSite.z);
     const baseBlend = 1 - smoothstep(620, 1080, baseDistance);
     return cityHeight + (homeBaseFloorHeight - cityHeight) * baseBlend;
+  }
+
+  function roadSurfaceHeight(x, z, offset) {
+    const riverDistance = Math.abs(z - riverCenterZ(x));
+    const bridgeLift = 3.5 * (1 - smoothstep(38, 110, riverDistance));
+    return terrainHeight(x, z) + offset + bridgeLift;
   }
 
   function makeTerrainTexture() {
@@ -1007,6 +1047,32 @@
     return closest;
   }
 
+  function driveRoadHeightAt(x, z) {
+    let closestDistanceSquared = 25;
+    let roadHeight = terrainHeight(x, z);
+    const lastSample = driveRoadSamples.length - 1;
+    for (let i = 0; i < lastSample; i++) {
+      const start = driveRoadSamples[i];
+      const end = driveRoadSamples[i + 1];
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const lengthSquared = dx * dx + dz * dz;
+      const projection = lengthSquared === 0 ? 0 : clamp(
+        ((x - start.x) * dx + (z - start.z) * dz) / lengthSquared, 0, 1
+      );
+      const nearestX = start.x + dx * projection;
+      const nearestZ = start.z + dz * projection;
+      const offsetX = x - nearestX;
+      const offsetZ = z - nearestZ;
+      const distanceSquared = offsetX * offsetX + offsetZ * offsetZ;
+      if (distanceSquared < closestDistanceSquared) {
+        closestDistanceSquared = distanceSquared;
+        roadHeight = driveRoadCurve.getPoint((i + projection) / lastSample).y;
+      }
+    }
+    return roadHeight;
+  }
+
   function registerTreeColliders(instances, type) {
     return instances.map(instance => {
       const collider = {
@@ -1500,6 +1566,7 @@
     vehicle.name = type;
     const body = new THREE.MeshPhysicalMaterial({ color: paint, roughness: 0.28, metalness: 0.42,
       clearcoat: 0.8, clearcoatRoughness: 0.18 });
+    vehicle.userData.paintMaterial = body;
     const darkGlass = new THREE.MeshStandardMaterial({ color: 0x14272d, roughness: 0.12, metalness: 0.38 });
     const chrome = new THREE.MeshStandardMaterial({ color: 0xb6bfba, roughness: 0.22, metalness: 0.78 });
     const tire = new THREE.MeshStandardMaterial({ color: 0x101313, roughness: 0.94 });
@@ -1998,7 +2065,7 @@
       vehicle.position.set(slot.x, 0, 0);
       vehicle.userData.driveable = true;
       vehicle.userData.driveGearSpeed =
-        slot.type === 'Sports car' ? 50 : (slot.type === 'Pickup' ? 36 : 44);
+        slot.type === 'Sports car' ? 70 : (slot.type === 'Pickup' ? 48 : 60);
       vehicle.userData.garage = garage;
       vehicle.userData.garagePosition = new THREE.Vector3(slot.x, 0, 0);
       garage.add(vehicle);
@@ -2026,10 +2093,18 @@
       new THREE.Vector2(300, 570),
       new THREE.Vector2(440, 495),
       new THREE.Vector2(535, 380),
-      new THREE.Vector2(590, 240)
+      new THREE.Vector2(590, 240),
+      new THREE.Vector2(570, 110),
+      new THREE.Vector2(505, -70),
+      new THREE.Vector2(420, -270),
+      new THREE.Vector2(340, -470),
+      new THREE.Vector2(285, -620),
+      new THREE.Vector2(lostCitySite.x, lostCitySite.z + 300)
     ];
     const roadCurve = new THREE.CatmullRomCurve3(
-      points.map(point => new THREE.Vector3(point.x, terrainHeight(point.x, point.y) + 0.28, point.y)),
+      points.map(point => new THREE.Vector3(
+        point.x, roadSurfaceHeight(point.x, point.y, 0.48), point.y
+      )),
       false,
       'catmullrom',
       0.28
@@ -2055,7 +2130,7 @@
         side.set(-tangent.z, 0, tangent.x).normalize();
         for (const offset of [-width / 2, width / 2]) {
           const vertex = point.clone().addScaledVector(side, offset);
-          vertex.y = terrainHeight(vertex.x, vertex.z) + surfaceHeight;
+          vertex.y = roadSurfaceHeight(vertex.x, vertex.z, surfaceHeight);
           positions.push(vertex.x, vertex.y, vertex.z);
         }
         if (i < segments) {
@@ -2088,7 +2163,7 @@
       const tangent = roadCurve.getTangent(t).normalize();
       const yaw = Math.atan2(tangent.x, tangent.z);
       const dash = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 3.2), dashMaterial);
-      dash.position.set(point.x, terrainHeight(point.x, point.z) + 0.6, point.z);
+      dash.position.set(point.x, roadSurfaceHeight(point.x, point.z, 0.6), point.z);
       dash.rotation.y = yaw;
       world.add(dash);
     }
@@ -2274,8 +2349,13 @@
 
   function setDriveHud() {
     const speedKmh = Math.round(Math.abs(driveSpeed) * 3.6);
-    driveHud.textContent =
-      'Gear ' + driveGear + ' · ' + speedKmh + ' km/h · Fuel ' +
+    const maxSpeedKmh = Math.round(drivingVehicle.userData.driveGearSpeed * 3.6);
+    driveSpeedReadout.textContent = speedKmh + ' km/h';
+    driveMeter.setAttribute('aria-valuemax', String(maxSpeedKmh));
+    driveMeter.setAttribute('aria-valuenow', String(speedKmh));
+    driveSpeedFill.style.width = Math.min(1, speedKmh / maxSpeedKmh) * 100 + '%';
+    driveDetails.textContent =
+      'Gear ' + driveGear + ' · Fuel ' +
       Math.ceil(driveFuel) + '% · Distance ' + Math.floor(driveDistance) + ' m · ' +
       driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
       (driveCollisionUntil > performance.now() ? ' · Obstacle hit — stopped' : '') +
@@ -2283,14 +2363,26 @@
       (driveCameraMode + 1) + '/3 · H horn · Esc exit';
   }
 
+  function syncSelectedCarPaint() {
+    const vehicle = drivableVehicles.find(car => car.name === carModelSelect.value);
+    if (vehicle) {
+      carPaintInput.value = '#' + vehicle.userData.paintMaterial.color.getHexString();
+    }
+  }
+
+  function updateSelectedCarPaint() {
+    const vehicle = drivableVehicles.find(car => car.name === carModelSelect.value);
+    if (vehicle) vehicle.userData.paintMaterial.color.set(carPaintInput.value);
+  }
+
   function enterDriving() {
     if (!active || drivingVehicle) return;
     ensureWorldRoad();
-    const vehicle = drivableVehicles[0];
-    if (!vehicle) return;
+    const vehicle = drivableVehicles.find(car => car.name === carModelSelect.value);
+    if (!vehicle) throw new Error('Selected garage vehicle is unavailable.');
     const spawn = driveRoadCurve.getPoint(0.01);
     const roadDirection = driveRoadCurve.getTangent(0.01).normalize();
-    spawn.y = terrainHeight(spawn.x, spawn.z) + 0.05;
+    spawn.y += 0.05;
     vehicle.updateMatrixWorld(true);
     vehicle.userData.garage.remove(vehicle);
     world.add(vehicle);
@@ -2317,6 +2409,8 @@
     if (drivePickupGroup) drivePickupGroup.visible = true;
     if (homeBaseApron) homeBaseApron.visible = false;
     drivingVehicle = vehicle;
+    carModelSelect.disabled = true;
+    carPaintInput.disabled = true;
     driveHud.hidden = false;
     startVehicleAudio();
     document.getElementById('world-drive-button').textContent = 'Exit Garage Car';
@@ -2335,6 +2429,8 @@
     vehicle.scale.setScalar(1.4);
     drivingVehicle = null;
     driveSpeed = 0;
+    carModelSelect.disabled = false;
+    carPaintInput.disabled = false;
     if (drivePickupGroup) drivePickupGroup.visible = false;
     if (homeBaseApron) homeBaseApron.visible = true;
     driveHud.hidden = true;
@@ -2431,7 +2527,7 @@
       (driveKeys.has('KeyD') || driveKeys.has('ArrowRight') ? 1 : 0);
     const maxSpeed = drivingVehicle.userData.driveGearSpeed || 44;
     if (throttle && driveFuel > 0) {
-      driveSpeed = Math.min(maxSpeed, driveSpeed + 12 * dt);
+      driveSpeed = Math.min(maxSpeed, driveSpeed + 18 * dt);
       driveFuel = Math.max(0, driveFuel - 0.42 * dt);
     } else if (brake) {
       driveSpeed = Math.max(-10, driveSpeed - 16 * dt);
@@ -2471,7 +2567,7 @@
     } else {
       drivingVehicle.translateZ(driveSpeed * dt);
     }
-    const groundHeight = terrainHeight(drivingVehicle.position.x, drivingVehicle.position.z);
+    const groundHeight = driveRoadHeightAt(drivingVehicle.position.x, drivingVehicle.position.z);
     const forwardGround = drivingVehicle.position.clone().add(
       new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(3)
     );
@@ -2479,7 +2575,8 @@
       new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(-3)
     );
     const targetPitch = -Math.atan2(
-      terrainHeight(forwardGround.x, forwardGround.z) - terrainHeight(rearGround.x, rearGround.z),
+      driveRoadHeightAt(forwardGround.x, forwardGround.z) -
+        driveRoadHeightAt(rearGround.x, rearGround.z),
       6
     );
     drivePitch += (targetPitch - drivePitch) * Math.min(1, dt * 5);
@@ -3099,6 +3196,8 @@
   document.getElementById('world-base-focus').addEventListener('click', focusHomeBase);
   document.getElementById('world-city-focus').addEventListener('click', focusLostCity);
   document.getElementById('world-garage-focus').addEventListener('click', focusGarage);
+  carModelSelect.addEventListener('change', syncSelectedCarPaint);
+  carPaintInput.addEventListener('input', updateSelectedCarPaint);
   document.getElementById('world-drive-button').addEventListener('click', toggleDriving);
   document.getElementById('world-sound-button').addEventListener('click', () => {
     setVehicleSoundEnabled(!vehicleAudioEnabled);
