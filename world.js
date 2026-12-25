@@ -1073,6 +1073,27 @@
     return roadHeight;
   }
 
+  function vehicleGroundHeight() {
+    const wheels = drivingVehicle.userData.wheels;
+    if (!wheels || wheels.length === 0) {
+      throw new Error('Driving vehicle has no wheel ground-contact data.');
+    }
+    const scale = drivingVehicle.scale;
+    const wheelRadius = drivingVehicle.userData.wheelRadius * scale.x;
+    let requiredHeight =
+      driveRoadHeightAt(drivingVehicle.position.x, drivingVehicle.position.z) + 0.08;
+    for (const wheel of wheels) {
+      const offset = wheel.position.clone().multiply(scale)
+        .applyQuaternion(drivingVehicle.quaternion);
+      const ground = driveRoadHeightAt(
+        drivingVehicle.position.x + offset.x,
+        drivingVehicle.position.z + offset.z
+      );
+      requiredHeight = Math.max(requiredHeight, ground + 0.08 + wheelRadius - offset.y);
+    }
+    return requiredHeight;
+  }
+
   function registerTreeColliders(instances, type) {
     return instances.map(instance => {
       const collider = {
@@ -2567,7 +2588,6 @@
     } else {
       drivingVehicle.translateZ(driveSpeed * dt);
     }
-    const groundHeight = driveRoadHeightAt(drivingVehicle.position.x, drivingVehicle.position.z);
     const forwardGround = drivingVehicle.position.clone().add(
       new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(3)
     );
@@ -2580,8 +2600,8 @@
       6
     );
     drivePitch += (targetPitch - drivePitch) * Math.min(1, dt * 5);
-    drivingVehicle.position.y = groundHeight + 0.05;
     drivingVehicle.rotation.set(drivePitch, driveYaw, steering * 0.025);
+    drivingVehicle.position.y = vehicleGroundHeight();
     if (Math.abs(driveSpeed) < 0.25) driveGear = 'N';
     else if (driveSpeed < 0) driveGear = 'R';
     else driveGear = 'D';
