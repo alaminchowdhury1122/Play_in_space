@@ -394,10 +394,10 @@
     const rolls = (valueNoise(x * 0.0031 + 8, z * 0.0031 - 4) - 0.5) * 24;
     const detail = (valueNoise(x * 0.0105 - 17, z * 0.0105 + 13) - 0.5) * 5;
     const distance = Math.abs(z - riverCenterZ(x));
-    const channel = 1 - smoothstep(13, 56, distance);
-    const floodplain = 1 - smoothstep(42, 175, distance);
-    const levee = Math.exp(-Math.pow((distance - 61) / 24, 2)) * 1.15;
-    return hills + rolls + detail - channel * 8 - floodplain * 1.5 + levee;
+    const channel = 1 - smoothstep(50, 130, distance);
+    const floodplain = 1 - smoothstep(115, 270, distance);
+    const levee = Math.exp(-Math.pow((distance - 160) / 32, 2)) * 1.15;
+    return hills + rolls + detail - channel * 11 - floodplain * 2 + levee;
   }
 
   const lostCityFloorHeight = naturalTerrainHeight(lostCitySite.x, lostCitySite.z) - 42;
@@ -415,7 +415,7 @@
 
   function roadSurfaceHeight(x, z, offset) {
     const riverDistance = Math.abs(z - riverCenterZ(x));
-    const bridgeLift = 3.5 * (1 - smoothstep(38, 110, riverDistance));
+    const bridgeLift = 5 * (1 - smoothstep(55, 150, riverDistance));
     return terrainHeight(x, z) + offset + bridgeLift;
   }
 
@@ -574,43 +574,42 @@
 
   function makeRiver() {
     const segments = 1536;
-    const halfWidth = 17;
+    const crossSegments = 12;
+    const halfWidth = 70;
     const startX = -terrainChunkSize * 5.5;
     const length = terrainChunkSize * 11;
-    const positions = new Float32Array((segments + 1) * 2 * 3);
-    const uvs = new Float32Array((segments + 1) * 2 * 2);
-    const indices = new Uint16Array(segments * 6);
-    riverBaseHeights = new Float32Array((segments + 1) * 2);
+    const rowLength = crossSegments + 1;
+    const vertexCount = (segments + 1) * rowLength;
+    const positions = new Float32Array(vertexCount * 3);
+    const uvs = new Float32Array(vertexCount * 2);
+    const indices = new Uint16Array(segments * crossSegments * 6);
+    riverBaseHeights = new Float32Array(vertexCount);
 
     for (let i = 0; i <= segments; i++) {
       const x = startX + length * i / segments;
       const centerZ = riverCenterZ(x);
       const slope = (riverCenterZ(x + 1) - riverCenterZ(x - 1)) * 0.5;
       const inverseLength = 1 / Math.sqrt(1 + slope * slope);
-      const xOffset = slope * halfWidth * inverseLength;
-      const zOffset = halfWidth * inverseLength;
       const y = terrainHeight(x, centerZ) + 1.05;
-      const vertex = i * 2;
-      riverBaseHeights[vertex] = y;
-      riverBaseHeights[vertex + 1] = y;
-      positions[vertex * 3] = x + xOffset;
-      positions[vertex * 3 + 1] = y;
-      positions[vertex * 3 + 2] = centerZ - zOffset;
-      positions[(vertex + 1) * 3] = x - xOffset;
-      positions[(vertex + 1) * 3 + 1] = y;
-      positions[(vertex + 1) * 3 + 2] = centerZ + zOffset;
-      uvs[vertex * 2] = i / 32;
-      uvs[vertex * 2 + 1] = 0;
-      uvs[(vertex + 1) * 2] = i / 32;
-      uvs[(vertex + 1) * 2 + 1] = 1;
-      if (i < segments) {
-        const offset = i * 6;
-        indices[offset] = vertex;
-        indices[offset + 1] = vertex + 1;
-        indices[offset + 2] = vertex + 2;
-        indices[offset + 3] = vertex + 1;
-        indices[offset + 4] = vertex + 3;
-        indices[offset + 5] = vertex + 2;
+      for (let cross = 0; cross <= crossSegments; cross++) {
+        const lateral = (cross / crossSegments * 2 - 1) * halfWidth;
+        const vertex = i * rowLength + cross;
+        riverBaseHeights[vertex] = y;
+        positions[vertex * 3] = x + slope * inverseLength * lateral;
+        positions[vertex * 3 + 1] = y;
+        positions[vertex * 3 + 2] = centerZ - inverseLength * lateral;
+        uvs[vertex * 2] = i / 32;
+        uvs[vertex * 2 + 1] = cross / crossSegments;
+        if (i < segments && cross < crossSegments) {
+          const nextRow = vertex + rowLength;
+          const offset = (i * crossSegments + cross) * 6;
+          indices[offset] = vertex;
+          indices[offset + 1] = nextRow;
+          indices[offset + 2] = vertex + 1;
+          indices[offset + 3] = nextRow;
+          indices[offset + 4] = nextRow + 1;
+          indices[offset + 5] = vertex + 1;
+        }
       }
     }
 
@@ -622,27 +621,28 @@
     geometry.computeBoundingSphere();
 
     const waterCanvas = document.createElement('canvas');
-    waterCanvas.width = 256;
-    waterCanvas.height = 32;
+    waterCanvas.width = 512;
+    waterCanvas.height = 64;
     const waterContext = waterCanvas.getContext('2d');
-    const waterGradient = waterContext.createLinearGradient(0, 0, 0, 32);
-    waterGradient.addColorStop(0, '#a3c6b6');
-    waterGradient.addColorStop(0.12, '#356a69');
-    waterGradient.addColorStop(0.5, '#27585b');
-    waterGradient.addColorStop(0.88, '#356a69');
-    waterGradient.addColorStop(1, '#a3c6b6');
+    const waterGradient = waterContext.createLinearGradient(0, 0, 0, 64);
+    waterGradient.addColorStop(0, '#b8c5a5');
+    waterGradient.addColorStop(0.06, '#54827a');
+    waterGradient.addColorStop(0.25, '#286b70');
+    waterGradient.addColorStop(0.52, '#174b58');
+    waterGradient.addColorStop(0.78, '#286b70');
+    waterGradient.addColorStop(0.94, '#54827a');
+    waterGradient.addColorStop(1, '#b8c5a5');
     waterContext.fillStyle = waterGradient;
-    waterContext.fillRect(0, 0, 256, 32);
-    waterContext.lineWidth = 1.5;
-    for (let x = 0; x < 256; x += 9) {
+    waterContext.fillRect(0, 0, 512, 64);
+    waterContext.lineWidth = 1.2;
+    for (let x = 0; x < 512; x += 7) {
       if (hashGrid(x, 2) > 0.38) {
-        const length = 3 + hashGrid(x, 7) * 12;
-        waterContext.strokeStyle = 'rgba(204,231,211,' + (0.25 + hashGrid(x, 11) * 0.45) + ')';
+        const length = 4 + hashGrid(x, 7) * 20;
+        waterContext.strokeStyle = 'rgba(204,231,211,' + (0.18 + hashGrid(x, 11) * 0.36) + ')';
         waterContext.beginPath();
-        waterContext.moveTo(x, 1 + hashGrid(x, 13) * 3);
-        waterContext.lineTo(x + length, 1 + hashGrid(x + 2, 13) * 3);
-        waterContext.moveTo(x, 28 + hashGrid(x, 17) * 3);
-        waterContext.lineTo(x + length, 28 + hashGrid(x + 2, 17) * 3);
+        const y = 8 + hashGrid(x, 13) * 48;
+        waterContext.moveTo(x, y);
+        waterContext.lineTo(x + length, y + hashGrid(x + 2, 13) * 2 - 1);
         waterContext.stroke();
       }
     }
@@ -671,17 +671,20 @@
     reflectionTexture.mapping = THREE.EquirectangularReflectionMapping;
     reflectionTexture.encoding = THREE.sRGBEncoding;
 
-    const material = new THREE.MeshStandardMaterial({
+    const material = new THREE.MeshPhysicalMaterial({
       map: waterTexture,
       envMap: reflectionTexture,
-      envMapIntensity: 0.32,
+      envMapIntensity: 0.62,
       color: 0xffffff,
-      roughness: 0.3,
-      metalness: 0.03,
+      roughness: 0.16,
+      metalness: 0.04,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
       side: THREE.DoubleSide
     });
     const river = new THREE.Mesh(geometry, material);
     river.name = 'Carved Amazon river channel';
+    river.receiveShadow = true;
     riverMesh = river;
     terrainGroup.add(river);
   }
@@ -695,8 +698,9 @@
       const x = positions[offset];
       const z = positions[offset + 2];
       positions[offset + 1] = riverBaseHeights[vertex] +
-        Math.sin(x * 0.018 + z * 0.012 - time * 1.8) * 0.14 +
-        Math.sin(x * 0.035 - time * 1.1) * 0.06;
+        Math.sin(x * 0.018 + z * 0.035 - time * 1.8) * 0.18 +
+        Math.sin(x * 0.038 - z * 0.021 - time * 2.4) * 0.075 +
+        Math.sin(z * 0.11 - time * 2.9) * 0.025;
     }
     attribute.needsUpdate = true;
     riverMesh.geometry.computeVertexNormals();
@@ -755,7 +759,10 @@
     terrainMaterial.roughness = 1 - wetness * 0.58;
     terrainMaterial.metalness = wetness * 0.09;
     terrainMaterial.color.setRGB(1 - wetness * 0.22, 1 - wetness * 0.24, 1 - wetness * 0.2);
-    if (riverMesh) riverMesh.material.roughness = 0.3 - wetness * 0.1;
+    if (riverMesh) {
+      riverMesh.material.roughness = 0.16 + wetness * 0.14;
+      riverMesh.material.clearcoatRoughness = 0.12 + wetness * 0.16;
+    }
 
     const hour = Math.floor(worldTime) % 24;
     const minute = Math.floor((worldTime - Math.floor(worldTime)) * 60);
@@ -1166,7 +1173,7 @@
       maximumTreeCount - maximumTypeCounts.reduce((sum, count) => sum + count, 0);
 
     for (let type = 0; type < treeWeights.length; type++) {
-      const instances = makePopulation(maximumTypeCounts[type], random, 68, vegetationRadius, 13);
+      const instances = makePopulation(maximumTypeCounts[type], random, 88, vegetationRadius, 13);
       const nearInstances = instances.filter(instance => instance.distance <= vegetationLodRadius);
       const farInstances = instances.filter(instance => instance.distance > vegetationLodRadius);
       const nearMesh = makeInstances(makeTreeGeometry(type, false), nearInstances, vegetationNames[type] + ' near LOD');
@@ -1191,8 +1198,8 @@
     const shrubGeometry = makeFernGeometry(true);
     const maximumFerns = Math.round(presets.High.treeCount * 0.25);
     const maximumShrubs = Math.round(presets.High.treeCount * 0.12);
-    const fernInstances = makePopulation(maximumFerns, random, 28, vegetationRadius * 0.82, 4);
-    const shrubInstances = makePopulation(maximumShrubs, random, 54, vegetationRadius * 0.78, 8);
+    const fernInstances = makePopulation(maximumFerns, random, 50, vegetationRadius * 0.82, 4);
+    const shrubInstances = makePopulation(maximumShrubs, random, 70, vegetationRadius * 0.78, 8);
     fernPool = {
       mesh: makeInstances(fernGeometry, fernInstances, 'Instanced rainforest ferns'),
       capacity: fernInstances.length
@@ -2381,7 +2388,7 @@
       driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
       (driveCollisionUntil > performance.now() ? ' · Obstacle hit — stopped' : '') +
       ' · ↑ accelerate · ↓ brake · ←/→ steer · C camera ' +
-      (driveCameraMode + 1) + '/3 · H horn · Esc exit';
+      (driveCameraMode + 1) + '/4 · H horn · Esc exit';
   }
 
   function syncSelectedCarPaint() {
@@ -2470,6 +2477,7 @@
   function updateDriveCamera() {
     if (!drivingVehicle) return;
     const cameraViews = [
+      { distance: 32, height: 12, targetHeight: 2.5, side: 0.3, front: true },
       { distance: 24, height: 11, targetHeight: 2.5, side: 0.36 },
       { distance: 17, height: 8, targetHeight: 2.2, side: 0.36 },
       { distance: 32, height: 16, targetHeight: 3.1, side: 0.36 }
@@ -2481,12 +2489,13 @@
     }
     const focus = drivingVehicle.position.clone();
     focus.y += view.targetHeight;
-    const behind = new THREE.Vector3(
-      (-Math.sin(driveYaw) + Math.cos(driveYaw) * view.side) * view.distance,
+    const direction = view.front ? 1 : -1;
+    const cameraOffset = new THREE.Vector3(
+      (Math.sin(driveYaw) * direction + Math.cos(driveYaw) * view.side) * view.distance,
       view.height,
-      (-Math.cos(driveYaw) - Math.sin(driveYaw) * view.side) * view.distance
+      (Math.cos(driveYaw) * direction - Math.sin(driveYaw) * view.side) * view.distance
     );
-    camera.position.copy(focus).add(behind);
+    camera.position.copy(focus).add(cameraOffset);
     const ground = terrainHeight(camera.position.x, camera.position.z);
     camera.position.y = Math.max(camera.position.y, ground + 3);
     camera.lookAt(focus);
@@ -3304,7 +3313,7 @@
       if (event.code === 'KeyC') {
         event.preventDefault();
         if (!event.repeat) {
-          driveCameraMode = (driveCameraMode + 1) % 3;
+          driveCameraMode = (driveCameraMode + 1) % 4;
           updateDriveCamera();
           setDriveHud();
         }
