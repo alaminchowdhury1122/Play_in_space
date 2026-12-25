@@ -2438,17 +2438,25 @@
     } else {
       driveSpeed *= Math.exp(-1.2 * dt);
     }
+    const speed = Math.abs(driveSpeed);
+    const maxYawRate = 1.15;
+    const yawRate = maxYawRate * Math.min(1, speed / 7);
+    const wheelbase = 3.76 * drivingVehicle.scale.x;
+    const steeringAngle = Math.min(
+      0.16,
+      Math.atan(wheelbase * maxYawRate / Math.max(speed, 7))
+    );
     if (drivingVehicle.userData.wheels) {
       const wheelCircumferenceRadius =
         drivingVehicle.userData.wheelRadius * drivingVehicle.scale.x;
       for (const wheel of drivingVehicle.userData.wheels) {
         wheel.rotation.x += driveSpeed * dt / wheelCircumferenceRadius;
-        wheel.rotation.y = wheel.userData.steering ? steering * 0.26 : 0;
+        wheel.rotation.y = wheel.userData.steering ? steering * steeringAngle : 0;
       }
     }
     updateVehicleAudio(throttle, brake);
     if (steering && Math.abs(driveSpeed) > 0.4) {
-      driveYaw += steering * dt * 1.15 * Math.min(1, Math.abs(driveSpeed) / 7) *
+      driveYaw += steering * dt * yawRate *
         (driveSpeed < 0 ? -1 : 1);
       drivingVehicle.rotation.y = driveYaw;
     }
