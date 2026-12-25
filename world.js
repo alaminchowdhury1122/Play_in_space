@@ -44,8 +44,12 @@
   let drivePitch = 0;
   let driveCameraMode = 0;
   let driveOver = '';
+  let driveCollisionUntil = 0;
   let driveCoins = 0;
   let driveRoadCurve = null;
+  const driveRoadSamples = [];
+  const treeCollisionCells = new Map();
+  const treeCollisionCellSize = 48;
   let drivePickupGroup = null;
   const driveCoinField = [];
   const driveFuelField = [];
@@ -662,6 +666,18 @@
   const weatherHorizon = new THREE.Color();
   const weatherZenith = new THREE.Color();
   const weatherFog = new THREE.Color();
+  function updateVehicleHeadlights(daylight) {
+    const nightStrength = smoothstep(0.35, 0.82, 1 - daylight);
+    for (const vehicle of drivableVehicles) {
+      for (const headlight of vehicle.userData.headlights) {
+        headlight.intensity = nightStrength * 60;
+      }
+      for (const bulb of vehicle.userData.headlightBulbs) {
+        bulb.emissiveIntensity = 0.04 + nightStrength * 3;
+      }
+    }
+  }
+
   function updateWorldLighting(dt) {
     if (timeCycle && dt > 0) worldTime = (worldTime + dt * 24 / 420) % 24;
     const settings = weatherSettings[weatherMode];
@@ -683,6 +699,7 @@
 
     sun.intensity = settings.sun * (0.025 + daylight * 0.975) + lightningFlash * 1.5;
     hemisphere.intensity = settings.ambient * (0.2 + daylight * 0.8) + lightningFlash * 0.7;
+    updateVehicleHeadlights(daylight);
     weatherHorizon.setHex(settings.horizon).lerp(nightHorizon, 1 - daylight);
     weatherZenith.setHex(settings.zenith).lerp(nightZenith, 1 - daylight);
     weatherFog.setHex(settings.fogColor).lerp(nightFog, 1 - daylight);
@@ -743,8 +760,9 @@
     const partRotation = rotation || new THREE.Quaternion();
     geometry.applyMatrix4(new THREE.Matrix4().compose(partPosition, partRotation, partScale));
     const expanded = geometry.index ? geometry.toNonIndexed() : geometry;
+    if (!expanded.attributes.normal) expanded.computeVertexNormals();
     const coordinates = expanded.attributes.position.array;
-    const part = { coordinates, color, count: coordinates.length };
+    const part = { coordinates, normals: expanded.attributes.normal.array, color, count: coordinates.length };
     parts.push(part);
     geometry.dispose();
     if (expanded !== geometry) expanded.dispose();
@@ -753,10 +771,12 @@
   function mergePlantParts(parts) {
     const vertexCount = parts.reduce((total, part) => total + part.count / 3, 0);
     const positions = new Float32Array(vertexCount * 3);
+    const normals = new Float32Array(vertexCount * 3);
     const colors = new Float32Array(vertexCount * 3);
     let offset = 0;
     for (const part of parts) {
       positions.set(part.coordinates, offset);
+      normals.set(part.normals, offset);
       for (let i = 0; i < part.count; i += 3) {
         colors[offset + i] = part.color[0];
         colors[offset + i + 1] = part.color[1];
@@ -766,8 +786,8 @@
     }
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
     geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.computeVertexNormals();
     geometry.computeBoundingSphere();
     return geometry;
   }
@@ -782,32 +802,94 @@
       [0.13, 0.29, 0.075],
       [0.25, 0.37, 0.12]
     ];
-    addPlantPart(parts, new THREE.CylinderGeometry(0.25, 0.62, trunkHeight, lowDetail ? 4 : 6),
+    addPlantPart(parts, new THREE.CylinderGeometry(
+      type === 3 ? 0.12 : 0.25, type === 3 ? 0.24 : 0.62,
+      trunkHeight, lowDetail ? 6 : 10
+    ),
       trunkColor, [0, trunkHeight / 2, 0], [1, 1, 1]);
 
     if (type === 3) {
-      const fronds = lowDetail ? 4 : 8;
+      const fronds = lowDetail ? 5 : 9;
       for (let i = 0; i < fronds; i++) {
         const angle = i * Math.PI * 2 / fronds;
-        const direction = new THREE.Vector3(Math.cos(angle) * 0.82, -0.48, Math.sin(angle) * 0.82).normalize();
-        const length = lowDetail ? 5.2 : 7.2;
+        const direction = new THREE.Vector3(Math.cos(angle) * 0.86, -0.42, Math.sin(angle) * 0.86).normalize();
+        const length = lowDetail ? 5.8 : 8.4;
         const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction);
-        addPlantPart(parts, new THREE.CylinderGeometry(0.018, 0.14, length, 3),
+        addPlantPart(parts, new THREE.CylinderGeometry(0.018, 0.14, length, lowDetail ? 4 : 7),
           leafColors[3], [direction.x * length * 0.48, trunkHeight + direction.y * length * 0.48,
             direction.z * length * 0.48], [1, 1, 1], rotation);
+        if (!lowDetail) {
+          for (let leaflet = 1; leaflet <= 5; leaflet++) {
+            const distance = length * leaflet / 6;
+            const leafLength = 1.4 - leaflet * 0.13;
+            for (const side of [-1, 1]) {
+              const leafletDirection = new THREE.Vector3(
+                Math.cos(angle + side * 0.55) * 0.7,
+                -0.68,
+                Math.sin(angle + side * 0.55) * 0.7
+              ).normalize();
+              const leafletRotation = new THREE.Quaternion().setFromUnitVectors(
+                new THREE.Vector3(0, 1, 0), leafletDirection
+              );
+              addPlantPart(parts,
+                new THREE.ConeGeometry(0.12, leafLength, 4, 1),
+                leafColors[3],
+                [direction.x * distance + leafletDirection.x * leafLength * 0.36,
+                  trunkHeight + direction.y * distance + leafletDirection.y * leafLength * 0.36,
+                  direction.z * distance + leafletDirection.z * leafLength * 0.36],
+                [0.6, 1, 0.32], leafletRotation);
+            }
+          }
+        }
       }
       return mergePlantParts(parts);
     }
 
+    for (let root = 0; root < 5; root++) {
+      const angle = root * Math.PI * 2 / 5 + 0.2;
+      const direction = new THREE.Vector3(Math.cos(angle), 0.18, Math.sin(angle)).normalize();
+      const length = 1.6 + (root % 2) * 0.35;
+      const rotation = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), direction
+      );
+      addPlantPart(parts,
+        new THREE.CylinderGeometry(0.035, 0.28, length, lowDetail ? 4 : 6),
+        [0.16, 0.095, 0.05],
+        [direction.x * length * 0.44, 0.28 + direction.y * length * 0.44,
+          direction.z * length * 0.44],
+        [1, 1, 1], rotation);
+    }
+
+    for (let branch = 0; branch < 3; branch++) {
+      const angle = branch * Math.PI * 2 / 3 + 0.45;
+      const start = new THREE.Vector3(0, trunkHeight * 0.68, 0);
+      const end = new THREE.Vector3(Math.cos(angle) * 4.2, trunkHeight * 0.88,
+        Math.sin(angle) * 4.2);
+      const direction = end.clone().sub(start);
+      const length = direction.length();
+      const rotation = new THREE.Quaternion().setFromUnitVectors(
+        new THREE.Vector3(0, 1, 0), direction.normalize()
+      );
+      addPlantPart(parts,
+        new THREE.CylinderGeometry(0.035, 0.2, length, lowDetail ? 4 : 6),
+        [0.17, 0.105, 0.055],
+        start.add(end).multiplyScalar(0.5).toArray(),
+        [1, 1, 1], rotation);
+    }
+
+    const leafSphere = detail => new THREE.SphereGeometry(
+      1, detail ? 9 : 5, detail ? 6 : 4
+    );
     if (type === 0) {
       const clumps = lowDetail ? [[0, trunkHeight + 1, 0, 5.2, 4.1, 5.2]] : [
         [0, trunkHeight + 1, 0, 4.5, 4.2, 4.4],
         [-2.7, trunkHeight - 0.5, 0.5, 3.7, 3.5, 3.8],
-        [2.6, trunkHeight - 0.4, -0.8, 3.8, 3.6, 3.9]
+        [2.6, trunkHeight - 0.4, -0.8, 3.8, 3.6, 3.9],
+        [0.8, trunkHeight - 1.1, 2.6, 3.2, 3.1, 3.4]
       ];
       for (let i = 0; i < clumps.length; i++) {
         const [x, y, z, sx, sy, sz] = clumps[i];
-        addPlantPart(parts, new THREE.IcosahedronGeometry(1, 0), leafColors[i % 3],
+        addPlantPart(parts, leafSphere(lowDetail), leafColors[i % 3],
           [x, y, z], [sx * 1.7, sy * 1.3, sz * 1.7]);
       }
     } else if (type === 1) {
@@ -818,7 +900,7 @@
       ];
       for (let i = 0; i < crown.length; i++) {
         const [x, y, z, sx, sy, sz] = crown[i];
-        addPlantPart(parts, new THREE.ConeGeometry(1, 1, lowDetail ? 5 : 6, 1),
+        addPlantPart(parts, leafSphere(lowDetail),
           leafColors[(i + 1) % 3], [x, y, z], [sx * 1.7, sy * 1.25, sz * 1.7]);
       }
     } else {
@@ -829,7 +911,7 @@
       ];
       for (let i = 0; i < crown.length; i++) {
         const [x, y, z, sx, sy, sz] = crown[i];
-        addPlantPart(parts, new THREE.IcosahedronGeometry(1, 0), leafColors[(i + 2) % 3],
+        addPlantPart(parts, leafSphere(lowDetail), leafColors[(i + 2) % 3],
           [x, y, z], [sx * 1.7, sy * 1.3, sz * 1.7]);
       }
     }
@@ -905,7 +987,61 @@
   const vegetationRadius = presets.High.distance * 0.5;
   const vegetationLodRadius = 1050;
 
-  function makePopulation(count, random, riverClearance, radius) {
+  function distanceToDriveRoadSquared(x, z) {
+    let closest = Infinity;
+    for (let i = 0; i < driveRoadSamples.length - 1; i++) {
+      const start = driveRoadSamples[i];
+      const end = driveRoadSamples[i + 1];
+      const dx = end.x - start.x;
+      const dz = end.z - start.z;
+      const lengthSquared = dx * dx + dz * dz;
+      const projection = lengthSquared === 0 ? 0 : clamp(
+        ((x - start.x) * dx + (z - start.z) * dz) / lengthSquared, 0, 1
+      );
+      const nearestX = start.x + dx * projection;
+      const nearestZ = start.z + dz * projection;
+      const offsetX = x - nearestX;
+      const offsetZ = z - nearestZ;
+      closest = Math.min(closest, offsetX * offsetX + offsetZ * offsetZ);
+    }
+    return closest;
+  }
+
+  function registerTreeColliders(instances, type) {
+    return instances.map(instance => {
+      const collider = {
+        x: instance.x,
+        z: instance.z,
+        radius: (type === 3 ? 0.2 : 0.72) * instance.scale,
+        active: false
+      };
+      const cellX = Math.floor(collider.x / treeCollisionCellSize);
+      const cellZ = Math.floor(collider.z / treeCollisionCellSize);
+      const key = cellX + ',' + cellZ;
+      let cell = treeCollisionCells.get(key);
+      if (!cell) {
+        cell = [];
+        treeCollisionCells.set(key, cell);
+      }
+      cell.push(collider);
+      return collider;
+    });
+  }
+
+  function registerDriveObstacle(x, z, radius) {
+    const obstacle = { x, z, radius, active: true };
+    const cellX = Math.floor(x / treeCollisionCellSize);
+    const cellZ = Math.floor(z / treeCollisionCellSize);
+    const key = cellX + ',' + cellZ;
+    let cell = treeCollisionCells.get(key);
+    if (!cell) {
+      cell = [];
+      treeCollisionCells.set(key, cell);
+    }
+    cell.push(obstacle);
+  }
+
+  function makePopulation(count, random, riverClearance, radius, roadClearance) {
     const instances = [];
     while (instances.length < count) {
       const angle = random() * Math.PI * 2;
@@ -913,6 +1049,7 @@
       const x = Math.cos(angle) * distance;
       const z = Math.sin(angle) * distance;
       if (Math.abs(z - riverCenterZ(x)) < riverClearance) continue;
+      if (roadClearance && distanceToDriveRoadSquared(x, z) < roadClearance * roadClearance) continue;
       if (Math.hypot(x - lostCitySite.x, z - lostCitySite.z) < lostCitySite.clearance) continue;
       const baseX = x - homeBaseSite.x;
       const baseZ = z - homeBaseSite.z;
@@ -942,16 +1079,22 @@
       maximumTreeCount - maximumTypeCounts.reduce((sum, count) => sum + count, 0);
 
     for (let type = 0; type < treeWeights.length; type++) {
-      const instances = makePopulation(maximumTypeCounts[type], random, 68, vegetationRadius);
+      const instances = makePopulation(maximumTypeCounts[type], random, 68, vegetationRadius, 13);
       const nearInstances = instances.filter(instance => instance.distance <= vegetationLodRadius);
       const farInstances = instances.filter(instance => instance.distance > vegetationLodRadius);
       const nearMesh = makeInstances(makeTreeGeometry(type, false), nearInstances, vegetationNames[type] + ' near LOD');
       const farMesh = makeInstances(makeTreeGeometry(type, true), farInstances,
         vegetationNames[type] + ' far LOD', farVegetationMaterial);
+      if (nearMesh) {
+        nearMesh.castShadow = true;
+        nearMesh.receiveShadow = true;
+      }
       vegetationPools.push({
         weight: treeWeights[type],
         nearMesh,
         farMesh,
+        nearColliders: registerTreeColliders(nearInstances, type),
+        farColliders: registerTreeColliders(farInstances, type),
         nearCapacity: nearInstances.length,
         farCapacity: farInstances.length
       });
@@ -961,8 +1104,8 @@
     const shrubGeometry = makeFernGeometry(true);
     const maximumFerns = Math.round(presets.High.treeCount * 0.25);
     const maximumShrubs = Math.round(presets.High.treeCount * 0.12);
-    const fernInstances = makePopulation(maximumFerns, random, 28, vegetationRadius * 0.82);
-    const shrubInstances = makePopulation(maximumShrubs, random, 54, vegetationRadius * 0.78);
+    const fernInstances = makePopulation(maximumFerns, random, 28, vegetationRadius * 0.82, 4);
+    const shrubInstances = makePopulation(maximumShrubs, random, 54, vegetationRadius * 0.78, 8);
     fernPool = {
       mesh: makeInstances(fernGeometry, fernInstances, 'Instanced rainforest ferns'),
       capacity: fernInstances.length
@@ -986,6 +1129,12 @@
       const farCount = Math.min(pool.farCapacity, counts[i] - nearCount);
       pool.nearMesh.count = nearCount;
       pool.farMesh.count = farCount;
+      for (let tree = 0; tree < pool.nearColliders.length; tree++) {
+        pool.nearColliders[tree].active = tree < nearCount;
+      }
+      for (let tree = 0; tree < pool.farColliders.length; tree++) {
+        pool.farColliders[tree].active = tree < farCount;
+      }
     }
     fernPool.mesh.count = Math.min(fernPool.capacity, Math.round(currentPreset.treeCount * 0.25));
     shrubPool.mesh.count = Math.min(shrubPool.capacity, Math.round(currentPreset.treeCount * 0.12));
@@ -1306,6 +1455,15 @@
     vines.name = 'Overgrown temple and wall vines';
     vines.frustumCulled = false;
     lostCityGroup.add(vines);
+    registerDriveObstacle(lostCitySite.x, lostCitySite.z, 82);
+    for (let i = 0; i < 4; i++) {
+      const angle = Math.PI * 0.25 + i * Math.PI * 0.5;
+      registerDriveObstacle(
+        lostCitySite.x + Math.cos(angle) * 195,
+        lostCitySite.z + Math.sin(angle) * 195,
+        15
+      );
+    }
     lostCityBuilt = true;
   }
 
@@ -1348,8 +1506,14 @@
     const tireTread = new THREE.MeshStandardMaterial({ color: 0x303630, roughness: 0.98 });
     const wheelRim = new THREE.MeshStandardMaterial({ color: 0x626963, roughness: 0.42, metalness: 0.72 });
     const brake = new THREE.MeshStandardMaterial({ color: 0x8c2d20, roughness: 0.48, metalness: 0.32 });
+    const headlightLens = new THREE.MeshStandardMaterial({
+      color: 0xfff0cc, emissive: 0xffd77a, emissiveIntensity: 0.04, roughness: 0.2
+    });
     const add = (size, material, position, rotation) => addBaseBox(vehicle, size, material, position, rotation);
     const isJeep = type === 'Jeep';
+    vehicle.userData.collisionRadius = isJeep ? 3.45 : 3.0;
+    vehicle.userData.headlights = [];
+    vehicle.userData.headlightBulbs = [];
     const wheelRadius = isJeep ? 0.8 : 0.64;
     const wheelWidth = isJeep ? 0.64 : 0.42;
     const wheelSide = isJeep ? 1.47 : 1.18;
@@ -1473,8 +1637,13 @@
         add([0.055, 0.5, 0.025], chrome, [x, 1.18, 2.95]);
       }
       for (const x of [-0.82, 0.82]) {
-        add([0.46, 0.38, 0.14], materials.lamp, [x, 1.44, 2.92]);
-        add([0.13, 0.13, 0.12], chrome, [x, 1.44, 3.01]);
+        add([0.46, 0.38, 0.14], headlightLens, [x, 1.44, 2.92]);
+        vehicle.userData.headlightBulbs.push(headlightLens);
+        const headlight = new THREE.SpotLight(0xffedc4, 0, 55, Math.PI / 16, 0.4, 1.4);
+        headlight.position.set(x, 1.44, 3.02);
+        headlight.target.position.set(x * 0.8, 0.72, 35);
+        vehicle.add(headlight, headlight.target);
+        vehicle.userData.headlights.push(headlight);
       }
 
       add([1.96, 0.07, 0.06], materials.trim, [0, 1.62, 2.92]);
@@ -1828,7 +1997,8 @@
       vehicle.scale.setScalar(1.4);
       vehicle.position.set(slot.x, 0, 0);
       vehicle.userData.driveable = true;
-      vehicle.userData.driveGearSpeed = slot.type === 'Sports car' ? 38 : (slot.type === 'Pickup' ? 29 : 32);
+      vehicle.userData.driveGearSpeed =
+        slot.type === 'Sports car' ? 50 : (slot.type === 'Pickup' ? 36 : 44);
       vehicle.userData.garage = garage;
       vehicle.userData.garagePosition = new THREE.Vector3(slot.x, 0, 0);
       garage.add(vehicle);
@@ -1838,6 +2008,9 @@
     const jet = makePrivateJet(materials);
     jet.position.set(-18, 0.45, homeBaseSite.runwayZ);
     homeBaseGroup.add(jet);
+    registerDriveObstacle(homeBaseSite.x - 145, homeBaseSite.z - 75, 70);
+    registerDriveObstacle(homeBaseSite.x + 125, homeBaseSite.z - 78, 23);
+    registerDriveObstacle(homeBaseSite.x - 18, homeBaseSite.z + homeBaseSite.runwayZ, 24);
     homeBaseBuilt = true;
   }
 
@@ -1862,6 +2035,11 @@
       0.28
     );
     driveRoadCurve = roadCurve;
+    driveRoadSamples.length = 0;
+    for (let i = 0; i <= 120; i++) {
+      const point = roadCurve.getPoint(i / 120);
+      driveRoadSamples.push({ x: point.x, z: point.z });
+    }
 
     const makeRoadStrip = (width, material, name, surfaceHeight) => {
       const positions = [];
@@ -2100,6 +2278,7 @@
       'Gear ' + driveGear + ' · ' + speedKmh + ' km/h · Fuel ' +
       Math.ceil(driveFuel) + '% · Distance ' + Math.floor(driveDistance) + ' m · ' +
       driveCoins + ' coins' + (driveOver ? ' · ' + driveOver : '') +
+      (driveCollisionUntil > performance.now() ? ' · Obstacle hit — stopped' : '') +
       ' · ↑ accelerate · ↓ brake · ←/→ steer · C camera ' +
       (driveCameraMode + 1) + '/3 · H horn · Esc exit';
   }
@@ -2124,6 +2303,7 @@
     driveGear = 'D';
     drivePitch = 0;
     driveOver = '';
+    driveCollisionUntil = 0;
     driveCoins = 0;
     driveCameraMode = 0;
     for (const coin of driveCoinField) {
@@ -2196,6 +2376,47 @@
     controls.target.copy(focus);
   }
 
+  function findWorldObstacleCollision(startX, startZ, endX, endZ, vehicleRadius) {
+    const clearance = vehicleRadius + 1.5;
+    const minCellX = Math.floor((Math.min(startX, endX) - clearance) / treeCollisionCellSize);
+    const maxCellX = Math.floor((Math.max(startX, endX) + clearance) / treeCollisionCellSize);
+    const minCellZ = Math.floor((Math.min(startZ, endZ) - clearance) / treeCollisionCellSize);
+    const maxCellZ = Math.floor((Math.max(startZ, endZ) + clearance) / treeCollisionCellSize);
+    const moveX = endX - startX;
+    const moveZ = endZ - startZ;
+    const moveLengthSquared = moveX * moveX + moveZ * moveZ;
+
+    for (let cellX = minCellX; cellX <= maxCellX; cellX++) {
+      for (let cellZ = minCellZ; cellZ <= maxCellZ; cellZ++) {
+        const cell = treeCollisionCells.get(cellX + ',' + cellZ);
+        if (!cell) continue;
+        for (const tree of cell) {
+          if (!tree.active) continue;
+          const projection = moveLengthSquared === 0 ? 0 : clamp(
+            ((tree.x - startX) * moveX + (tree.z - startZ) * moveZ) / moveLengthSquared,
+            0, 1
+          );
+          const nearestX = startX + moveX * projection;
+          const nearestZ = startZ + moveZ * projection;
+          const offsetX = tree.x - nearestX;
+          const offsetZ = tree.z - nearestZ;
+          const combinedRadius = vehicleRadius + tree.radius;
+          if (offsetX * offsetX + offsetZ * offsetZ < combinedRadius * combinedRadius) {
+            const startOffsetX = tree.x - startX;
+            const startOffsetZ = tree.z - startZ;
+            const endOffsetX = tree.x - endX;
+            const endOffsetZ = tree.z - endZ;
+            const startDistanceSquared = startOffsetX * startOffsetX + startOffsetZ * startOffsetZ;
+            const endDistanceSquared = endOffsetX * endOffsetX + endOffsetZ * endOffsetZ;
+            if (projection === 0 && endDistanceSquared > startDistanceSquared) continue;
+            return tree;
+          }
+        }
+      }
+    }
+    return null;
+  }
+
   function updateDriving(dt) {
     if (!drivingVehicle) return;
     if (driveOver) {
@@ -2208,9 +2429,9 @@
     const steering =
       (driveKeys.has('KeyA') || driveKeys.has('ArrowLeft') ? 1 : 0) -
       (driveKeys.has('KeyD') || driveKeys.has('ArrowRight') ? 1 : 0);
-    const maxSpeed = drivingVehicle.userData.driveGearSpeed || 32;
+    const maxSpeed = drivingVehicle.userData.driveGearSpeed || 44;
     if (throttle && driveFuel > 0) {
-      driveSpeed = Math.min(maxSpeed, driveSpeed + 11 * dt);
+      driveSpeed = Math.min(maxSpeed, driveSpeed + 12 * dt);
       driveFuel = Math.max(0, driveFuel - 0.42 * dt);
     } else if (brake) {
       driveSpeed = Math.max(-10, driveSpeed - 16 * dt);
@@ -2231,7 +2452,17 @@
         (driveSpeed < 0 ? -1 : 1);
       drivingVehicle.rotation.y = driveYaw;
     }
-    drivingVehicle.translateZ(driveSpeed * dt);
+    const startX = drivingVehicle.position.x;
+    const startZ = drivingVehicle.position.z;
+    const targetX = startX + Math.sin(driveYaw) * driveSpeed * dt;
+    const targetZ = startZ + Math.cos(driveYaw) * driveSpeed * dt;
+    const vehicleRadius = drivingVehicle.userData.collisionRadius * drivingVehicle.scale.x;
+    if (findWorldObstacleCollision(startX, startZ, targetX, targetZ, vehicleRadius)) {
+      driveSpeed = 0;
+      driveCollisionUntil = performance.now() + 1200;
+    } else {
+      drivingVehicle.translateZ(driveSpeed * dt);
+    }
     const groundHeight = terrainHeight(drivingVehicle.position.x, drivingVehicle.position.z);
     const forwardGround = drivingVehicle.position.clone().add(
       new THREE.Vector3(Math.sin(driveYaw), 0, Math.cos(driveYaw)).multiplyScalar(3)
