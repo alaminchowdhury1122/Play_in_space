@@ -11,7 +11,7 @@ on Earth and explore a 3D world with a driveable car.
 - Follow a guided tour through notable space objects.
 - Land on Earth to look around its surface and explore the World mode.
 - In World mode, drive different car designs, customize paint, adjust weather
-  and time, visit the Lost City, or play the Hill Climb mini-game.
+  and time, or visit the Lost City.
 - Choose visual themes and adjust the World rendering quality.
 
 ## Run locally
@@ -47,17 +47,10 @@ browser behavior.
 - Press `C` to cycle camera views, `H` to honk, and `Esc` to leave the car.
 - Use **Find Home Base**, **Find Lost City**, and **Garage** to navigate.
 
-### Hill Climb
-
-- Open **Hill Climb** from World mode.
-- Use `W` or `→` to accelerate, `S` or `←` to brake, and `A`/`↑` or `D`/`↓`
-  to lean.
-- Press `R` to restart and `Esc` to exit.
-
 ## Project files
 
 - `index.html` — main application, interface, and space scene.
-- `world.js` — Earth World mode, driving, and Hill Climb gameplay.
+- `world.js` — Earth World mode and garage-car driving.
 - `exodata.js` — bundled exoplanet catalogue used by the app.
 - `code.py` — optional script to refresh `exodata.js`.
 

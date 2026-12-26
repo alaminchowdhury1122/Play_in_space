@@ -124,35 +124,6 @@
       background:linear-gradient(90deg,#78d6a0,#f4d35e,#f28a54);transition:width .12s linear }
     #world-drive-details { display:block }
     body.hideui #world-drive-hud { visibility:hidden }
-    #world-race { position:fixed;inset:0;z-index:10;overflow:hidden;background:#82b5c8;color:#f5f2e7;
-      font:13px/1.4 var(--fb);touch-action:none }
-    #world-race-canvas { position:absolute;inset:0;width:100%;height:100%;touch-action:none }
-    #world-race-top { position:absolute;left:12px;right:12px;top:12px;display:flex;align-items:center;
-      gap:10px;flex-wrap:wrap;padding:9px 12px;border:1px solid rgba(255,255,255,.25);
-      border-radius:10px;background:rgba(8,18,23,.78);backdrop-filter:blur(8px) }
-    #world-race-top strong { font:600 16px var(--fd);color:#ffe29a }
-    #world-race-top select,#world-race-top button { border:1px solid rgba(255,255,255,.3);border-radius:7px;
-      padding:6px 9px;background:#17262c;color:#f5f2e7;font:inherit }
-    #world-race-top button,#world-race-controls button,#world-race-over button { cursor:pointer }
-    #world-race-metrics { display:flex;gap:12px;align-items:center;margin-left:auto;font-variant-numeric:tabular-nums }
-    #world-race-fuel { display:inline-block;vertical-align:middle;width:92px;height:8px;
-      overflow:hidden;border-radius:6px;background:rgba(255,255,255,.25) }
-    #world-race-fuel-fill { display:block;width:100%;height:100%;background:#a6d66b;transition:width .12s linear }
-    #world-race-help { position:absolute;left:50%;bottom:16px;transform:translateX(-50%);
-      max-width:calc(100vw - 24px);padding:7px 11px;border-radius:8px;background:rgba(8,18,23,.72);
-      color:#f5f2e7;text-align:center;pointer-events:none }
-    #world-race-controls { position:absolute;left:14px;right:14px;bottom:14px;display:none;
-      justify-content:space-between;pointer-events:none }
-    #world-race-controls button { min-width:64px;min-height:56px;border:1px solid rgba(255,255,255,.32);
-      border-radius:12px;background:rgba(8,18,23,.7);color:white;font:600 14px var(--fb);
-      pointer-events:auto;touch-action:none }
-    #world-race-over { position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-      display:grid;gap:10px;min-width:220px;padding:20px;border:1px solid rgba(255,255,255,.3);
-      border-radius:12px;background:rgba(8,18,23,.88);text-align:center }
-    #world-race-over strong { color:#ffe29a;font:600 22px var(--fd) }
-    #world-race-over button { border:1px solid rgba(255,255,255,.3);border-radius:7px;
-      padding:7px 10px;background:#17262c;color:#f5f2e7;font:inherit }
-    #world-race[hidden],#world-race-over[hidden] { display:none!important }
     #world-stats { position:fixed;right:12px;bottom:12px;z-index:12;padding:9px 11px;
       border:1px solid rgba(160,220,255,.35);border-radius:8px;background:rgba(3,10,18,.82);
       color:#d9f0ff;font:12px/1.5 var(--fm);pointer-events:none;white-space:pre }
@@ -165,10 +136,6 @@
       #world-city-note { left:8px;right:8px;top:8px;max-width:none;padding:8px 10px }
       #world-drive-hud { left:8px;right:8px;transform:none }
       #world-drive-meter { grid-template-columns:auto minmax(90px,1fr) }
-      #world-race-top { left:6px;right:6px;top:6px;gap:6px;padding:7px }
-      #world-race-metrics { width:100%;margin-left:0;justify-content:space-between;gap:6px }
-      #world-race-help { display:none }
-      #world-race-controls { display:flex }
     }
   `;
   document.head.appendChild(style);
@@ -187,7 +154,6 @@
     '<label for="world-car-paint">Paint</label><input id="world-car-paint" type="color" value="#536846" aria-label="Car paint color">' +
     '<button id="world-drive-button" type="button">Drive Garage Car</button>' +
     '<button id="world-sound-button" type="button">Sound: On</button>' +
-    '<button id="world-race-button" type="button">Hill Climb</button>' +
     '<label for="world-quality">Quality</label><select id="world-quality" aria-label="World quality">' +
     '<option>Low</option><option selected>Medium</option><option>High</option></select>' +
     '<label for="world-weather">Weather</label><select id="world-weather" aria-label="Weather">' +
@@ -223,33 +189,6 @@
   document.body.appendChild(driveHud);
   const carModelSelect = document.getElementById('world-car-model');
   const carPaintInput = document.getElementById('world-car-paint');
-
-  const raceOverlay = document.createElement('section');
-  raceOverlay.id = 'world-race';
-  raceOverlay.hidden = true;
-  raceOverlay.innerHTML = '<div id="world-race-top"><strong>Hill Climb Run</strong>' +
-    '<label>Car <select id="world-race-car" aria-label="Racing car">' +
-    '<option>Jeep</option><option>Pickup</option><option>Sports car</option></select></label>' +
-    '<button id="world-race-restart" type="button">Restart run</button>' +
-    '<button id="world-race-exit" type="button">Return to World</button>' +
-    '<div id="world-race-metrics"><span>Distance <b id="world-race-distance">0 m</b></span>' +
-    '<span>Coins <b id="world-race-coins">0</b></span><span>Fuel <b id="world-race-fuel">' +
-    '<i id="world-race-fuel-fill"></i></b><span id="world-race-fuel-text">100%</span></span></div></div>' +
-    '<div id="world-race-help">W / → accelerate · S / ← brake · A / D lean · collect coins · avoid flipping</div>' +
-    '<div id="world-race-controls">' +
-    '<button type="button" data-race-control="brake">Brake</button>' +
-    '<button type="button" data-race-control="leanBack">Lean ◀</button>' +
-    '<button type="button" data-race-control="leanForward">Lean ▶</button>' +
-    '<button type="button" data-race-control="accelerate">Gas</button></div>' +
-    '<div id="world-race-over" hidden><strong id="world-race-over-title">Run over</strong>' +
-    '<span id="world-race-over-score"></span><button id="world-race-over-restart" type="button">Try again</button></div>';
-  raceCanvas = document.createElement('canvas');
-  raceCanvas.id = 'world-race-canvas';
-  raceCanvas.setAttribute('aria-label', 'Side-view hill-climb racing game');
-  raceOverlay.prepend(raceCanvas);
-  raceContext = raceCanvas.getContext('2d');
-  if (!raceContext) throw new Error('Could not create the racing canvas 2D context.');
-  document.body.appendChild(raceOverlay);
 
   const cityNote = document.createElement('aside');
   cityNote.id = 'world-city-note';
@@ -2442,7 +2381,6 @@
     driveHud.hidden = false;
     startVehicleAudio();
     document.getElementById('world-drive-button').textContent = 'Exit Garage Car';
-    document.getElementById('world-race-button').disabled = true;
     updateDriveCamera();
     setDriveHud();
   }
@@ -2466,7 +2404,6 @@
     camera.fov = defaultCameraFov;
     camera.updateProjectionMatrix();
     document.getElementById('world-drive-button').textContent = 'Drive Garage Car';
-    document.getElementById('world-race-button').disabled = false;
   }
 
   function toggleDriving() {
@@ -3083,7 +3020,6 @@
 
   function leaveWorld() {
     if (!active || transitioning || !snapshot) return;
-    if (racingActive) closeRacingMode();
     if (drivingVehicle) exitDriving();
     transitioning = true;
     fade(() => {
@@ -3127,7 +3063,7 @@
   function updateStats(frameMs) {
     averageFrameMs += (frameMs - averageFrameMs) * 0.12;
     if (racingActive) {
-      stats.textContent = 'Hill Climb  |  F3: hide stats\n' +
+      stats.textContent = 'World mode  |  F3: hide stats\n' +
         'Frame: ' + raceFpsAverage.toFixed(1) + ' ms (' + (1000 / raceFpsAverage).toFixed(0) + ' FPS)\n' +
         'Distance: ' + Math.floor(raceBestDistance) + ' m  |  Coins: ' + raceCoinsCollected +
         '  |  Fuel: ' + Math.ceil(raceFuel) + '%';
@@ -3230,35 +3166,6 @@
   document.getElementById('world-drive-button').addEventListener('click', toggleDriving);
   document.getElementById('world-sound-button').addEventListener('click', () => {
     setVehicleSoundEnabled(!vehicleAudioEnabled);
-  });
-  document.getElementById('world-race-button').addEventListener('click', openRacingMode);
-  document.getElementById('world-race-exit').addEventListener('click', closeRacingMode);
-  document.getElementById('world-race-restart').addEventListener('click', () => {
-    resetRacing();
-    raceLastTime = performance.now();
-  });
-  document.getElementById('world-race-over-restart').addEventListener('click', () => {
-    resetRacing();
-    raceLastTime = performance.now();
-  });
-  document.getElementById('world-race-car').addEventListener('change', event => {
-    raceCarType = event.target.value;
-  });
-  raceOverlay.querySelectorAll('[data-race-control]').forEach(button => {
-    const control = button.dataset.raceControl;
-    button.addEventListener('pointerdown', event => {
-      if (!racingActive) return;
-      event.preventDefault();
-      raceTouchControls.add(control);
-      if (button.setPointerCapture) button.setPointerCapture(event.pointerId);
-    });
-    const release = event => {
-      raceTouchControls.delete(control);
-      if (event.cancelable) event.preventDefault();
-    };
-    button.addEventListener('pointerup', release);
-    button.addEventListener('pointercancel', release);
-    button.addEventListener('lostpointercapture', release);
   });
   document.getElementById('world-quality').addEventListener('change', event => {
     if (active) applyQuality(event.target.value);
