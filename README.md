@@ -35,7 +35,7 @@ browser behavior.
 ### Space explorer
 
 - Drag to orbit the view; scroll to zoom.
-- Click a space object to visit it.
+- Click a space object to visit it. 
 - Use the search box to find objects.
 - Press `+` / `-` to zoom, and `H` or `F` to show or hide the interface.
 
@@ -51,19 +51,3 @@ browser behavior.
 
 - `index.html` — main application, interface, and space scene.
 - `world.js` — Earth World mode and garage-car driving.
-- `exodata.js` — bundled exoplanet catalogue used by the app.
-- `code.py` — optional script to refresh `exodata.js`.
-
-## Refresh exoplanet data
-
-The bundled `exodata.js` works without running the data script. To fetch a new
-catalogue, use Python 3:
-
-```bash
-python3 code.py
-```
-
-The script uses Python's standard library, requests data from the NASA
-Exoplanet Archive, and falls back to the Open Exoplanet Catalogue if NASA is
-unavailable. It overwrites `exodata.js`, so keep a copy first if you need to
-preserve the current snapshot. Internet access is required.
