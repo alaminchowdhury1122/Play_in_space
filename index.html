@@ -707,7 +707,7 @@ function updUniverse(D){const cp=camera.position;USC.value=innerHeight/(2*Math.t
  const f=1-sm((D-30000)/40000);if(f!==lastCF){for(const[m,o]of CFM)m.opacity=o*f;celestial.visible=f>.01;lastCF=f}}
 function orbitGalaxies(){const c=MW.position;GD.forEach((g,i)=>{if(!i)return;const b=g[3],rx=b.x-c.x,rz=b.z-c.z,r=Math.hypot(rx,rz)+60;if(g.w===undefined)g.w=(i%2?-1:1)*.03*Math.pow(3000/r,1.5);const a=g.w*UT,cs=Math.cos(a),sn=Math.sin(a);g.obj.position.set(c.x+rx*cs-rz*sn,b.y,c.z+rx*sn+rz*cs)})}
 select(byId.earth);flyTo(byId.earth);frame();
-</script><!-- WORLD HOOK: load the isolated World mode after Cosmos initialization. --><script src="world.js"></script><script>
+</script><!-- WORLD HOOK: load the isolated World mode after Cosmos initialization. --><script src="world.js?v=2"></script><script>
 (function(){
  const T=[['space','Deep Space'],['nebula','Nebula'],['mission','Mission Control'],['day','Daylight panels']],s=document.getElementById('th');
  let cur='space';try{cur=localStorage.getItem('cosmos-theme')||'space'}catch(e){}

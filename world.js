@@ -58,28 +58,6 @@
   const defaultCameraFov = camera.fov;
   let vehicleAudio = null;
   let vehicleAudioEnabled = true;
-  let racingActive = false;
-  let raceCanvas = null;
-  let raceContext = null;
-  let raceCarType = 'Jeep';
-  let raceCar = null;
-  let raceFuel = 100;
-  let raceCoinsCollected = 0;
-  let raceBestDistance = 0;
-  let raceOver = '';
-  let raceCameraY = 0;
-  let raceLastTime = 0;
-  let raceFpsAverage = 16.7;
-  const raceKeys = new Set();
-  const raceTouchControls = new Set();
-  const raceCoinField = [];
-  const raceCarPaint = { Jeep: '#667c47', Pickup: '#b55c42', 'Sports car': '#347fb0' };
-  const raceKeyActions = {
-    KeyW: 'accelerate', ArrowRight: 'accelerate', Space: 'accelerate',
-    KeyS: 'brake', ArrowLeft: 'brake',
-    KeyA: 'leanBack', ArrowUp: 'leanBack',
-    KeyD: 'leanForward', ArrowDown: 'leanForward'
-  };
   let vegetationPools = [];
   let fernPool = null;
   let shrubPool = null;
@@ -2266,18 +2244,6 @@
     }, 180);
   }
 
-  function updateRaceVehicleAudio(throttle, braking) {
-    if (!vehicleAudio || !vehicleAudioEnabled || !raceCar) return;
-    const audio = vehicleAudio;
-    const speed = Math.abs(raceCar.vx);
-    const rpm = 38 + speed * 6.5 + throttle * 18;
-    audio.engine.frequency.setTargetAtTime(rpm, audio.context.currentTime, 0.07);
-    audio.low.frequency.setTargetAtTime(rpm * 0.46, audio.context.currentTime, 0.09);
-    audio.filter.frequency.setTargetAtTime(390 + speed * 34 + throttle * 240, audio.context.currentTime, 0.07);
-    const volume = 0.026 + Math.min(0.075, speed * 0.006) + throttle * 0.018;
-    audio.master.gain.setTargetAtTime(braking ? volume * 0.65 : volume, audio.context.currentTime, 0.06);
-  }
-
   function updateVehicleAudio(throttle, braking) {
     if (!vehicleAudio || !vehicleAudioEnabled) return;
     const audio = vehicleAudio;
@@ -2310,7 +2276,7 @@
     vehicleAudioEnabled = enabled;
     const button = document.getElementById('world-sound-button');
     if (button) button.textContent = 'Sound: ' + (enabled ? 'On' : 'Off');
-    if (enabled && (drivingVehicle || racingActive)) startVehicleAudio();
+    if (enabled && drivingVehicle) startVehicleAudio();
     if (!enabled) stopVehicleAudio();
   }
 
@@ -2576,366 +2542,6 @@
     setDriveHud();
   }
 
-  function raceTerrainHeight(x) {
-    return Math.sin(x * 0.034) * 2.6 +
-      Math.sin(x * 0.091 + 1.4) * 0.9 +
-      Math.pow(Math.max(0, Math.sin(x * 0.016 - 0.8)), 2) * 1.8;
-  }
-
-  function raceHash(index, salt) {
-    let value = (Math.imul(index + salt, 374761393) + 668265263) | 0;
-    value = Math.imul(value ^ (value >>> 13), 1274126177);
-    return ((value ^ (value >>> 16)) >>> 0) / 4294967295;
-  }
-
-  function resizeRaceCanvas() {
-    const ratio = Math.min(window.devicePixelRatio || 1, 1.5);
-    raceCanvas.width = Math.round(window.innerWidth * ratio);
-    raceCanvas.height = Math.round(window.innerHeight * ratio);
-    raceCanvas.style.width = window.innerWidth + 'px';
-    raceCanvas.style.height = window.innerHeight + 'px';
-    raceContext.setTransform(ratio, 0, 0, ratio, 0, 0);
-  }
-
-  function resetRacing() {
-    raceCarType = document.getElementById('world-race-car').value;
-    raceCar = {
-      x: 0,
-      y: raceTerrainHeight(0) + 0.8,
-      vx: 0,
-      vy: 0,
-      angle: 0,
-      angularVelocity: 0,
-      wheelRotation: 0
-    };
-    raceFuel = 100;
-    raceCoinsCollected = 0;
-    raceBestDistance = 0;
-    raceOver = '';
-    raceCameraY = raceCar.y;
-    raceCoinField.length = 0;
-    for (let i = 0; i < 700; i++) {
-      const x = 13 + i * 10 + raceHash(i, 41) * 5;
-      raceCoinField.push({
-        x,
-        y: raceTerrainHeight(x) + 1.2 + raceHash(i, 83) * 0.5,
-        collected: false
-      });
-    }
-    document.getElementById('world-race-over').hidden = true;
-    updateRaceHud();
-  }
-
-  function updateRaceHud() {
-    document.getElementById('world-race-distance').textContent =
-      Math.floor(raceBestDistance) + ' m';
-    document.getElementById('world-race-coins').textContent = String(raceCoinsCollected);
-    document.getElementById('world-race-fuel-fill').style.width = Math.max(0, raceFuel) + '%';
-    document.getElementById('world-race-fuel-fill').style.background =
-      raceFuel < 25 ? '#e36d52' : '#a6d66b';
-    document.getElementById('world-race-fuel-text').textContent =
-      Math.ceil(Math.max(0, raceFuel)) + '%';
-  }
-
-  function openRacingMode() {
-    if (!active || racingActive || drivingVehicle) return;
-    cityNote.hidden = true;
-    panel.hidden = true;
-    raceOverlay.hidden = false;
-    racingActive = true;
-    raceKeys.clear();
-    raceTouchControls.clear();
-    startVehicleAudio();
-    resizeRaceCanvas();
-    resetRacing();
-    raceLastTime = performance.now();
-  }
-
-  function closeRacingMode() {
-    if (!racingActive) return;
-    racingActive = false;
-    raceKeys.clear();
-    raceTouchControls.clear();
-    raceOverlay.hidden = true;
-    stopVehicleAudio();
-    panel.hidden = !active;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    camera.aspect = width / height;
-    camera.updateProjectionMatrix();
-    renderer.setSize(width, height);
-  }
-
-  function raceInput(name) {
-    return raceKeys.has(name) || raceTouchControls.has(name);
-  }
-
-  function updateRacing(dt) {
-    if (!raceCar || raceOver) return;
-    const throttle = raceInput('accelerate') ? 1 : 0;
-    const braking = raceInput('brake');
-    const lean = (raceInput('leanBack') ? 1 : 0) - (raceInput('leanForward') ? 1 : 0);
-    updateRaceVehicleAudio(throttle, braking);
-    const steps = 4;
-    const step = Math.min(dt, 0.06) / steps;
-
-    for (let substep = 0; substep < steps; substep++) {
-      let totalSpring = 0;
-      let torque = 0;
-      let wheelContacts = 0;
-      const cosine = Math.cos(raceCar.angle);
-      const sine = Math.sin(raceCar.angle);
-      for (const wheelX of [-1.12, 1.12]) {
-        const offsetY = -0.38;
-        const worldX = raceCar.x + wheelX * cosine - offsetY * sine;
-        const wheelY = raceCar.y + wheelX * sine + offsetY * cosine;
-        const compression = raceTerrainHeight(worldX) + 0.4 - wheelY;
-        if (compression > 0) {
-          const force = Math.max(0, compression * 95 - raceCar.vy * 10);
-          totalSpring += force;
-          torque += force * wheelX * 0.0055;
-          wheelContacts++;
-        }
-      }
-
-      raceCar.vy -= 17 * step;
-      raceCar.vy += totalSpring * step;
-      if (wheelContacts > 0) {
-        if (throttle) raceCar.vx += 14 * step;
-        if (braking) {
-          if (raceCar.vx > 0.25) raceCar.vx = Math.max(0, raceCar.vx - 26 * step);
-          else raceCar.vx = Math.max(-8, raceCar.vx - 9 * step);
-        }
-        if (!throttle && !braking) raceCar.vx *= Math.exp(-0.2 * step);
-      } else {
-        raceCar.vx *= Math.exp(-0.035 * step);
-        raceCar.angularVelocity += lean * 3.2 * step;
-      }
-      raceCar.angularVelocity += torque * step;
-      raceCar.angularVelocity *= Math.exp(-1.9 * step);
-      raceCar.angle += raceCar.angularVelocity * step;
-      raceCar.x += raceCar.vx * step;
-      raceCar.y += raceCar.vy * step;
-      raceCar.wheelRotation += raceCar.vx * step / 0.4;
-    }
-
-    raceFuel = Math.max(0, raceFuel - (0.18 + throttle * 1.8) * dt);
-    raceBestDistance = Math.max(raceBestDistance, raceCar.x);
-    for (const coin of raceCoinField) {
-      if (coin.collected || Math.abs(coin.x - raceCar.x) > 3) continue;
-      if (Math.hypot(coin.x - raceCar.x, coin.y - raceCar.y) < 1.8) {
-        coin.collected = true;
-        raceCoinsCollected++;
-      }
-    }
-    raceCameraY += (raceCar.y - raceCameraY) * Math.min(1, dt * 4);
-
-    if (Math.abs(raceCar.angle) > 1.5) raceOver = 'Flipped over';
-    else if (raceFuel <= 0) raceOver = 'Out of fuel';
-    else if (raceCar.y < raceTerrainHeight(raceCar.x) - 2) raceOver = 'Crashed';
-    if (raceOver) {
-      document.getElementById('world-race-over-title').textContent = raceOver;
-      document.getElementById('world-race-over-score').textContent =
-        Math.floor(raceBestDistance) + ' m · ' + raceCoinsCollected + ' coins';
-      document.getElementById('world-race-over').hidden = false;
-    }
-    updateRaceHud();
-  }
-
-  function drawRaceCar(screenX, screenY, scale) {
-    const ctx = raceContext;
-    ctx.save();
-    ctx.translate(screenX, screenY);
-    ctx.rotate(-raceCar.angle);
-    ctx.scale(scale, -scale);
-
-    for (const wheelX of [-1.12, 1.12]) {
-      ctx.beginPath();
-      ctx.arc(wheelX, -0.38, 0.4, 0, Math.PI * 2);
-      ctx.fillStyle = '#252a2a';
-      ctx.fill();
-      ctx.strokeStyle = '#111718';
-      ctx.lineWidth = 0.06;
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(wheelX, -0.38, 0.2, 0, Math.PI * 2);
-      ctx.fillStyle = '#a9b0a7';
-      ctx.fill();
-      ctx.save();
-      ctx.translate(wheelX, -0.38);
-      ctx.rotate(raceCar.wheelRotation);
-      ctx.strokeStyle = '#5c6560';
-      ctx.lineWidth = 0.045;
-      for (let spoke = 0; spoke < 4; spoke++) {
-        ctx.rotate(Math.PI / 2);
-        ctx.beginPath();
-        ctx.moveTo(0, 0);
-        ctx.lineTo(0, 0.17);
-        ctx.stroke();
-      }
-      ctx.restore();
-    }
-
-    ctx.fillStyle = raceCarPaint[raceCarType] || raceCarPaint.Jeep;
-    ctx.strokeStyle = '#27312b';
-    ctx.lineWidth = 0.055;
-    ctx.beginPath();
-    ctx.moveTo(-1.62, -0.08);
-    ctx.lineTo(-1.48, 0.38);
-    ctx.lineTo(-0.85, 0.52);
-    if (raceCarType === 'Sports car') {
-      ctx.lineTo(-0.25, 0.88);
-      ctx.lineTo(0.65, 0.83);
-      ctx.lineTo(1.13, 0.44);
-    } else {
-      ctx.lineTo(-0.58, 1.03);
-      ctx.lineTo(0.43, 1.03);
-      ctx.lineTo(0.88, 0.5);
-    }
-    ctx.lineTo(1.52, 0.35);
-    ctx.lineTo(1.62, -0.08);
-    ctx.closePath();
-    ctx.fill();
-    ctx.stroke();
-
-    ctx.fillStyle = '#9bc4ca';
-    ctx.beginPath();
-    if (raceCarType === 'Sports car') {
-      ctx.moveTo(-0.2, 0.83);
-      ctx.lineTo(0.55, 0.78);
-      ctx.lineTo(0.95, 0.46);
-      ctx.lineTo(0.12, 0.46);
-    } else {
-      ctx.moveTo(-0.48, 0.96);
-      ctx.lineTo(0.34, 0.96);
-      ctx.lineTo(0.72, 0.5);
-      ctx.lineTo(-0.45, 0.5);
-    }
-    ctx.closePath();
-    ctx.fill();
-    if (raceCarType === 'Pickup') {
-      ctx.strokeStyle = '#3a3028';
-      ctx.lineWidth = 0.06;
-      ctx.strokeRect(-1.38, 0.04, 0.42, 0.26);
-    }
-    if (raceCarType === 'Jeep') {
-      ctx.strokeStyle = '#aab2aa';
-      ctx.lineWidth = 0.035;
-      ctx.strokeRect(-1.62, -0.02, 0.4, 0.23);
-      ctx.beginPath();
-      for (let x = -1.55; x <= -1.25; x += 0.08) {
-        ctx.moveTo(x, -0.02);
-        ctx.lineTo(x, 0.21);
-      }
-      ctx.stroke();
-      ctx.fillStyle = '#fff0a1';
-      ctx.beginPath();
-      ctx.arc(-1.46, 0.34, 0.1, 0, Math.PI * 2);
-      ctx.arc(-1.62, 0.34, 0.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#4a5045';
-      ctx.lineWidth = 0.05;
-      ctx.beginPath();
-      ctx.moveTo(-0.78, 1.03);
-      ctx.lineTo(-0.78, 1.22);
-      ctx.lineTo(0.62, 1.22);
-      ctx.lineTo(0.62, 1.03);
-      ctx.stroke();
-      ctx.beginPath();
-      ctx.arc(-1.8, -0.03, 0.27, 0, Math.PI * 2);
-      ctx.fillStyle = '#252a2a';
-      ctx.fill();
-      ctx.strokeStyle = '#101414';
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#ffe18a';
-    ctx.fillRect(1.45, 0.06, 0.13, 0.12);
-    ctx.fillStyle = '#ca5948';
-    ctx.fillRect(-1.59, 0.06, 0.11, 0.12);
-    ctx.restore();
-  }
-
-  function drawRacing() {
-    if (!raceCar) return;
-    const ctx = raceContext;
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    const scale = Math.min(width / 22, height / 13);
-    const horizon = height * 0.65;
-    const worldXAt = screenX => raceCar.x + (screenX - width / 2) / scale;
-    const screenY = worldY => horizon - (worldY - raceCameraY) * scale;
-    ctx.setTransform(raceCanvas.width / width, 0, 0, raceCanvas.height / height, 0, 0);
-    const sky = ctx.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, '#72b5d1');
-    sky.addColorStop(0.62, '#d7e9ca');
-    sky.addColorStop(1, '#e1d6a5');
-    ctx.fillStyle = sky;
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.fillStyle = '#9ebc8d';
-    ctx.beginPath();
-    ctx.moveTo(0, horizon + scale * 0.4);
-    for (let px = 0; px <= width; px += 18) {
-      const x = worldXAt(px);
-      ctx.lineTo(px, horizon + (Math.sin(x * 0.025 + 2) * 0.7 +
-        Math.sin(x * 0.009) * 1.4) * scale);
-    }
-    ctx.lineTo(width, height);
-    ctx.lineTo(0, height);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.beginPath();
-    const leftWorld = worldXAt(-2);
-    const rightWorld = worldXAt(width + 2);
-    const terrainStep = 0.42;
-    ctx.moveTo(-2, screenY(raceTerrainHeight(leftWorld)));
-    for (let x = leftWorld; x <= rightWorld + terrainStep; x += terrainStep) {
-      const px = width / 2 + (x - raceCar.x) * scale;
-      ctx.lineTo(px, screenY(raceTerrainHeight(x)));
-    }
-    ctx.lineTo(width + 2, height);
-    ctx.lineTo(-2, height);
-    ctx.closePath();
-    const soil = ctx.createLinearGradient(0, horizon, 0, height);
-    soil.addColorStop(0, '#4d6637');
-    soil.addColorStop(1, '#283d2b');
-    ctx.fillStyle = soil;
-    ctx.fill();
-    ctx.beginPath();
-    for (let x = leftWorld; x <= rightWorld + terrainStep; x += terrainStep) {
-      const px = width / 2 + (x - raceCar.x) * scale;
-      const py = screenY(raceTerrainHeight(x));
-      if (x === leftWorld) ctx.moveTo(px, py);
-      else ctx.lineTo(px, py);
-    }
-    ctx.strokeStyle = '#8fa65a';
-    ctx.lineWidth = 3;
-    ctx.stroke();
-
-    for (const coin of raceCoinField) {
-      if (coin.collected || coin.x < leftWorld || coin.x > rightWorld) continue;
-      const x = width / 2 + (coin.x - raceCar.x) * scale;
-      const y = screenY(coin.y);
-      ctx.beginPath();
-      ctx.arc(x, y, Math.max(4, scale * 0.2), 0, Math.PI * 2);
-      ctx.fillStyle = '#ffd54f';
-      ctx.fill();
-      ctx.strokeStyle = '#fff0a0';
-      ctx.lineWidth = 2;
-      ctx.stroke();
-      ctx.fillStyle = '#fff2ad';
-      ctx.fillRect(x - 1, y - scale * 0.12, 2, scale * 0.24);
-    }
-
-    const carScreenY = screenY(raceCar.y);
-    ctx.beginPath();
-    ctx.ellipse(width / 2, carScreenY + scale * 0.36, scale * 1.45, scale * 0.18, 0, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(20,28,22,.35)';
-    ctx.fill();
-    drawRaceCar(width / 2, carScreenY, scale);
-  }
-
   function applyQuality(name) {
     currentPreset = presets[name];
     sky.scale.setScalar(Math.max(currentPreset.distance * 0.9, 1000));
@@ -3062,13 +2668,6 @@
 
   function updateStats(frameMs) {
     averageFrameMs += (frameMs - averageFrameMs) * 0.12;
-    if (racingActive) {
-      stats.textContent = 'World mode  |  F3: hide stats\n' +
-        'Frame: ' + raceFpsAverage.toFixed(1) + ' ms (' + (1000 / raceFpsAverage).toFixed(0) + ' FPS)\n' +
-        'Distance: ' + Math.floor(raceBestDistance) + ' m  |  Coins: ' + raceCoinsCollected +
-        '  |  Fuel: ' + Math.ceil(raceFuel) + '%';
-      return;
-    }
     stats.textContent = 'World mode  |  F3: hide stats\n' +
       'Frame: ' + averageFrameMs.toFixed(1) + ' ms (' + (1000 / averageFrameMs).toFixed(0) + ' FPS)\n' +
       'Draw calls: ' + renderer.info.render.calls + '  |  Quality: ' +
@@ -3087,15 +2686,6 @@
     const frameMs = Math.min(now - lastFrameTime, 250);
     lastFrameTime = now;
     const dt = frameMs / 1000;
-    if (racingActive) {
-      const raceDt = Math.min(Math.max((now - raceLastTime) / 1000, 0), 0.06);
-      raceLastTime = now;
-      raceFpsAverage += (frameMs - raceFpsAverage) * 0.12;
-      updateRacing(raceDt);
-      drawRacing();
-      if (!stats.hidden) updateStats(frameMs);
-      return;
-    }
     updateWorldLighting(dt);
     updateRain(dt);
     updateRiver(now * 0.001);
@@ -3187,28 +2777,6 @@
     timeCycle = event.target.checked;
   });
   window.addEventListener('keydown', event => {
-    if (active && racingActive) {
-      if (event.code === 'Escape') {
-        event.preventDefault();
-        closeRacingMode();
-        return;
-      }
-      const target = event.target;
-      if (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA)$/.test(target.tagName))) return;
-      if (event.code === 'KeyR') {
-        event.preventDefault();
-        if (!event.repeat) {
-          resetRacing();
-          raceLastTime = performance.now();
-        }
-        return;
-      }
-      if (raceKeyActions[event.code]) {
-        raceKeys.add(raceKeyActions[event.code]);
-        event.preventDefault();
-        return;
-      }
-    }
     if (active && drivingVehicle) {
       if (event.code === 'Escape') {
         event.preventDefault();
@@ -3244,20 +2812,13 @@
     stats.hidden = !stats.hidden;
   });
   window.addEventListener('keyup', event => {
-    if (racingActive && raceKeyActions[event.code]) raceKeys.delete(raceKeyActions[event.code]);
     driveKeys.delete(event.code);
   });
   window.addEventListener('blur', () => {
-    raceKeys.clear();
-    raceTouchControls.clear();
     driveKeys.clear();
   });
   window.addEventListener('resize', () => {
     if (!active) return;
-    if (racingActive) {
-      resizeRaceCanvas();
-      return;
-    }
     camera.aspect = window.innerWidth / window.innerHeight;
     camera.updateProjectionMatrix();
     renderer.setSize(window.innerWidth, window.innerHeight);
